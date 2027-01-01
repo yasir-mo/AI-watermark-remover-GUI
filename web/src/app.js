@@ -13,6 +13,7 @@ import {
 import { EXAMPLES, watermarkedSample } from './examples.js';
 import * as keystore from './keystore.js';
 import { MODELS, NEEDS_WEBGPU, loadLocalModel, webgpuUsable } from './local-model.js';
+import { initCheck } from './check.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -94,6 +95,16 @@ tabButtons.forEach((tab, i) => {
 function openTab(name) {
   document.querySelector(`.tab[data-tab="${name}"]`)?.click();
 }
+
+/* ═══════════════════════════════════════════════ CHECK FOR AI WRITING ══ */
+
+const checker = initCheck({
+  getTexts: () => ({
+    source: src.value.trim() ? clean(src.value, { aggressive: true }).text : '',
+    rewrite: rewritten?.result.text || '',
+  }),
+  onBusy: (on) => { $('check').disabled = on; },
+});
 
 /* ════════════════════════════════════ CLEAN: Layer A, live as you type ══ */
 
@@ -326,6 +337,7 @@ function renderProof(groups, text, opts) {
 /* The right-hand sheet: cleaned text straight away, rewritten text once there
  * is some. Editing the source never throws a finished rewrite away. */
 function renderOutput() {
+  checker.refresh();
   const tally = $('out-tally');
   tally.replaceChildren();
   $('out-views').hidden = !rewritten;
@@ -788,6 +800,7 @@ $('run').addEventListener('click', async () => {
     renderOutput();
     if (failure) explain(failure);
     else if (rewritten && !showCleaned) {
+      checker.afterRewrite();
       // On a phone the open settings sit between the button and the new text.
       if (matchMedia('(max-width: 720px)').matches) openSetup(false);
       $('out-sheet').scrollIntoView({ block: 'nearest' });

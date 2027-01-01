@@ -222,6 +222,30 @@ legend { font-weight: 600; margin-bottom: 10px; }
   font: 400 .875rem/1.6 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
+/* ── AI writing check: notes in the margin beside each passage ─────────── */
+.ask {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px;
+  margin-top: 14px; padding: 14px 20px; background: var(--sheet);
+}
+.ask p { flex: 1 1 320px; max-width: 75ch; font-size: .9375rem; color: var(--ink-2); }
+.ask strong { color: var(--ink); font-weight: 600; }
+.check-run { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; min-height: 48px; }
+.check-run p { min-width: 15rem; }
+.check-run .progress { flex: 0 1 320px; margin: 0; }
+.stale { margin-bottom: 8px; color: var(--ink-2); }
+.verdict strong { font-weight: 600; }
+.verdict .is-ai { color: var(--red); }
+#check-caveat { margin-top: 6px; }
+#check-result > .seg { margin-top: 16px; }
+.passages { list-style: none; margin: 16px 0 0; padding: 0; background: var(--sheet); }
+.passage { display: grid; grid-template-columns: 9.5rem minmax(0, 70ch); gap: 4px 28px; padding: 16px 32px; }
+.passage + .passage { border-top: 1px solid var(--rule); }
+.passage p { font: 400 1.0625rem/1.7 var(--prose); white-space: pre-line; overflow-wrap: anywhere; }
+.passage .margin { padding-top: 3px; font-size: .9375rem; font-weight: 600; color: var(--ink-2); }
+.passage.is-ai { background: var(--red-wash); }
+.passage.is-ai .margin { color: var(--red-dk); }
+.passage.is-human .margin { color: var(--green); }
+
 .table-wrap { margin: 16px 0 12px; overflow-x: auto; background: var(--sheet); }
 table { width: 100%; border-collapse: collapse; font-size: .9375rem; }
 th, td { padding: 12px 20px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--rule); }
@@ -303,6 +327,7 @@ td.pos { color: var(--ink-2); min-width: 12ch; overflow-wrap: anywhere; }
   .finding-demo { grid-template-columns: 1fr; }
   .finding-demo .btn { grid-column: 1; grid-row: auto; justify-self: start; margin-top: 6px; }
   .example { padding: 18px 20px 24px; }
+  .passage { grid-template-columns: 1fr; padding: 14px 20px; }
   th, td { padding: 10px 7px; }
   th:first-child, td:first-child { padding-left: 14px; }
   td.pos { min-width: 0; }

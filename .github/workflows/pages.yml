@@ -45,6 +45,7 @@ jobs:
         run: |
           node --test web/test/conformance.test.mjs
           node --test web/test/rewrite.test.mjs
+          node --test web/test/detect.test.mjs
 
       - name: The page boots in a browser with no console errors
         run: python -m tools.check_page_boots --require-browser

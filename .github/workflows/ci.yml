@@ -101,6 +101,9 @@ jobs:
       - name: Layer B browser client
         run: node --test web/test/rewrite.test.mjs
 
+      - name: AI writing check, without the model
+        run: node --test web/test/detect.test.mjs
+
       - name: Every module parses
         run: for f in web/src/*.js; do node --check "$f"; done
 
