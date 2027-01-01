@@ -359,11 +359,13 @@ function renderOutput() {
     const odd = [
       figures.missing.length && `${list(figures.missing)} from your text ${figures.missing.length === 1 ? 'is' : 'are'} missing`,
       figures.added.length && `${list(figures.added)} ${figures.added.length === 1 ? 'is' : 'are'} new`,
+      figures.repeated.length &&
+        `${list(figures.repeated)} ${figures.repeated.length === 1 ? 'appears' : 'appear'} more often than before`,
     ].filter(Boolean);
     if (odd.length) {
       const line = el('span', 'figures');
       line.appendChild(el('b', null, 'Check the numbers:'));
-      line.appendChild(document.createTextNode(` ${odd.join(', and ')}.`));
+      line.appendChild(document.createTextNode(` ${odd.join('; ')}.`));
       tally.appendChild(line);
     }
     return;

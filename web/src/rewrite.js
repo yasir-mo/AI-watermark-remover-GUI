@@ -363,20 +363,30 @@ export function lengthNudge(actualWords, band) {
 /* ── is the output any good? ─────────────────────────────────────────────── */
 
 const FIGURE_RE = /\d+(?:[.,:]\d+)*/g;
-const figuresIn = (text) =>
-  new Set((String(text).match(FIGURE_RE) || []).map((n) => n.replace(/,(?=\d{3})/g, '')));
+function figuresIn(text) {
+  const counts = new Map();
+  for (const raw of String(text).match(FIGURE_RE) || []) {
+    const n = raw.replace(/,(?=\d{3})/g, '');
+    counts.set(n, (counts.get(n) || 0) + 1);
+  }
+  return counts;
+}
 
 /**
  * Figures that went missing or turned up from nowhere. Small models change
  * numbers ("12%" became "18%" in testing), and nothing else here would notice:
  * a wrong number scores as well as a right one on length and divergence.
+ *
+ * `repeated` holds figures used more often than in the source. That is how
+ * "revenue grew 12%" turned into "by 12 March, revenue had surged 12%".
  */
 export function figureChanges(source, candidate) {
   const before = figuresIn(source);
   const after = figuresIn(candidate);
   return {
-    missing: [...before].filter((n) => !after.has(n)),
-    added: [...after].filter((n) => !before.has(n)),
+    missing: [...before.keys()].filter((n) => !after.has(n)),
+    added: [...after.keys()].filter((n) => !before.has(n)),
+    repeated: [...after.keys()].filter((n) => before.has(n) && after.get(n) > before.get(n)),
   };
 }
 
@@ -416,7 +426,7 @@ function judge(source, candidate, band, strength) {
   const figures = figureChanges(source, candidate);
   // A short source can have nothing worth changing.
   const copied = strength !== 'code' && band.target >= 12 && divergence(source, candidate) < COPIED;
-  const wrong = figures.missing.length + figures.added.length;
+  const wrong = figures.missing.length + figures.added.length + figures.repeated.length;
   const penalty =
     (usable ? 0 : 100) + (copied ? 20 : 0) + Math.min(wrong, 10) * 2 +
     (inBand ? 0 : Math.min(1.9, 0.5 + Math.abs(words - band.target) / Math.max(1, band.target)));
@@ -431,11 +441,13 @@ function correction(verdict, band) {
     parts.push('Your previous attempt repeated the source almost word for word. ' +
       'Use different words and a different sentence order.');
   }
-  const { missing, added } = verdict.figures;
-  if (verdict.usable && (missing.length || added.length)) {
+  const { missing, added, repeated } = verdict.figures;
+  if (verdict.usable && (missing.length || added.length || repeated.length)) {
     parts.push('Your previous attempt changed the figures. ' +
       (missing.length ? `Keep these exactly, as digits: ${missing.slice(0, 12).join(', ')}. ` : '') +
-      (added.length ? `Do not include: ${added.slice(0, 12).join(', ')}.` : ''));
+      (added.length ? `Do not include: ${added.slice(0, 12).join(', ')}. ` : '') +
+      (repeated.length
+        ? `Use these only as often as the source does: ${repeated.slice(0, 12).join(', ')}.` : ''));
   }
   return parts.length ? `${parts.join('\n').trim()}\n\n` : '';
 }

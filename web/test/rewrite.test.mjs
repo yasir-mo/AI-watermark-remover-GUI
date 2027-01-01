@@ -582,10 +582,17 @@ test('one broken section keeps its original wording', async () => {
 test('changed figures are found', () => {
   assert.deepEqual(
     figureChanges(REPORT, 'On March 14, growth hit 18%, a profit of $600k.'),
-    { missing: ['2023', '12', '4.2'], added: ['18', '600'] },
+    { missing: ['2023', '12', '4.2'], added: ['18', '600'], repeated: [] },
   );
   assert.deepEqual(figureChanges('It cost 1,200 in 2023.', 'In 2023 it cost 1200.'),
-    { missing: [], added: [] });
+    { missing: [], added: [], repeated: [] });
+  // Recorded from the live site: the date is invented, but 12 is in the source.
+  assert.deepEqual(figureChanges(REPORT,
+    'On 14 March 2023 the committee presented its conclusions. By 12 March, revenue had surged 12%, totaling $4.2 million.'),
+    { missing: [], added: [], repeated: ['12'] });
+  // Saying a figure once instead of twice loses nothing.
+  assert.deepEqual(figureChanges('12 of the 12 agreed.', 'All 12 agreed.'),
+    { missing: [], added: [], repeated: [] });
 });
 
 test('a changed figure is retried, then reported', async () => {
@@ -597,10 +604,10 @@ test('a changed figure is retried, then reported', async () => {
   });
   assert.equal(seen.length, 2);
   assert.match(seen[1], /changed the figures.*12.*Do not include: 18/s);
-  assert.deepEqual(fixed.figures, { missing: [], added: [] });
+  assert.deepEqual(fixed.figures, { missing: [], added: [], repeated: [] });
 
   const stuck = await rewrite(SAMPLE, { provider: stubProvider, localGenerate: async () => wrong });
-  assert.deepEqual(stuck.figures, { missing: ['12'], added: ['18'] });
+  assert.deepEqual(stuck.figures, { missing: ['12'], added: ['18'], repeated: [] });
 });
 
 test('a model that hands the text back is asked again', async () => {

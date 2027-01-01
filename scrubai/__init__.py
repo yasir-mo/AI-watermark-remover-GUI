@@ -10,6 +10,6 @@ heavy ML backends (MarkLLM, SynthID, CtrlRegen) are detected at runtime and
 never required.
 """
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"
 
 __all__ = ["__version__"]
