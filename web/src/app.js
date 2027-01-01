@@ -44,60 +44,63 @@ const el = (tag, cls, text) => {
   return n;
 };
 
-/* Short labels for the reveal chips. */
-const SHORT = {
-  0x00ad: 'SHY', 0x034f: 'CGJ', 0x061c: 'ALM',
-  0x200b: 'ZWSP', 0x200c: 'ZWNJ', 0x200d: 'ZWJ', 0x200e: 'LRM', 0x200f: 'RLM',
-  0x202a: 'LRE', 0x202b: 'RLE', 0x202c: 'PDF', 0x202d: 'LRO', 0x202e: 'RLO',
-  0x2060: 'WJ', 0x2061: 'FA', 0x2062: 'IT', 0x2063: 'ISEP', 0x2064: 'IPLUS',
-  0x2066: 'LRI', 0x2067: 'RLI', 0x2068: 'FSI', 0x2069: 'PDI',
-  0xfeff: 'BOM', 0x00a0: 'NBSP', 0x202f: 'NNBSP', 0x205f: 'MMSP',
-  0x3000: 'IDSP', 0x1680: 'OGSP', 0xfff9: 'IAA', 0xfffa: 'IAS', 0xfffb: 'IAT',
+/* Plain-language names, because the people reading this are writers. The
+ * codepoint and its Unicode name sit underneath for anyone who wants them. */
+const KIND_LABEL = {
+  strip: 'Invisible character', bidi: 'Text direction control',
+  tag_chars: 'Hidden message', variation_selector: 'Invisible style selector',
+  zwj_family: 'Zero-width character', private_use: 'Private-use character',
+  space: 'Unusual space', confusable: 'Look-alike letter',
+  other_cf: 'Invisible control character',
 };
 
-function shortLabel(cp, name) {
-  if (SHORT[cp]) return SHORT[cp];
-  if (cp >= 0xfe00 && cp <= 0xfe0f) return 'VS' + (cp - 0xfe00 + 1);
-  if (cp >= 0xe0100 && cp <= 0xe01ef) return 'VS' + (cp - 0xe0100 + 17);
-  if (cp >= 0xe0020 && cp <= 0xe007f) return 'TAG';
-  if (cp === 0xe0001) return 'LTAG';
-  if (cp >= 0x2000 && cp <= 0x200a) return 'SP' + (cp - 0x2000);
-  if (name?.startsWith('<')) return 'PUA';
-  const initials = (name || '').split(/[\s-]+/).map((w) => w[0]).join('');
-  return initials.length > 1 ? initials.slice(0, 5) : (name || '?').slice(0, 4);
-}
+/* Tag characters mirror ASCII, so a run of them can be read back. */
+const isTag = (cp) => cp >= 0xe0000 && cp <= 0xe007f;
+const tagText = (cp) => (cp >= 0xe0020 && cp <= 0xe007e ? String.fromCodePoint(cp - 0xe0000) : '');
 
-const KIND_VAR = {
-  zwj_family: 'zwj', tag_chars: 'tag', variation_selector: 'vs',
-  private_use: 'pua', other_cf: 'other', confusable: 'conf',
-  bidi: 'bidi', space: 'space', strip: 'strip',
-};
+const plural = (n, one, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+const charCount = (t) => Array.from(t).length;
 
 /* ── tabs ────────────────────────────────────────────────────────────────── */
 
-const TABS = ['strip', 'rewrite', 'examples', 'about'];
+const TABS = ['clean', 'examples', 'about'];
+// Links shared before Strip and Rewrite became one tab still work.
+const OLD_HASHES = { strip: 'clean', rewrite: 'clean' };
+const tabButtons = [...document.querySelectorAll('.tab')];
 
-document.querySelectorAll('.tab').forEach((tab) => {
+tabButtons.forEach((tab, i) => {
   tab.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach((t) => {
+    for (const t of tabButtons) {
       const on = t === tab;
       t.classList.toggle('is-active', on);
       t.setAttribute('aria-selected', String(on));
-    });
+      t.tabIndex = on ? 0 : -1;
+    }
     for (const name of TABS) $(`tab-${name}`).hidden = name !== tab.dataset.tab;
-    location.hash = tab.dataset.tab;
+    history.replaceState(null, '', `#${tab.dataset.tab}`);
+  });
+  tab.addEventListener('keydown', (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const next = tabButtons[(i + step + tabButtons.length) % tabButtons.length];
+    next.click();
+    next.focus();
   });
 });
 
 function openTab(name) {
-  const tab = document.querySelector(`.tab[data-tab="${name}"]`);
-  if (tab) tab.click();
+  document.querySelector(`.tab[data-tab="${name}"]`)?.click();
 }
 
-/* ══════════════════════════════════════════════════════ STRIP (Layer A) ══ */
+/* ════════════════════════════════════ CLEAN: Layer A, live as you type ══ */
 
 const src = $('src');
 const out = $('out');
+
+let cleaned = null;      // latest Layer A result for the source text
+let rewritten = null;    // { result, from } for the latest finished rewrite
+let showCleaned = false; // the "Cleaned only" view, once a rewrite exists
 
 const stripOpts = () => ({
   aggressive: $('opt-aggressive').checked,
@@ -105,167 +108,300 @@ const stripOpts = () => ({
   normalize: $('opt-nfkc').checked,
 });
 
+function press(on, off) {
+  document.getElementById(on).setAttribute('aria-pressed', 'true');
+  document.getElementById(off).setAttribute('aria-pressed', 'false');
+}
+
+function showProof(on, fresh = false) {
+  const proof = $('reveal');
+  src.hidden = on;
+  proof.hidden = !on;
+  $('ruler').hidden = !on;
+  proof.classList.toggle('fresh', on && fresh);
+  press(on ? 'view-proof' : 'view-edit', on ? 'view-edit' : 'view-proof');
+}
+
 function runStrip() {
   const text = src.value;
-  $('src-count').textContent = `${Array.from(text).length} characters`;
+  $('src-count').textContent = plural(charCount(text), 'character');
 
   if (!text) {
-    $('reveal-block').hidden = true;
+    cleaned = null;
+    rewritten = null;
+    showCleaned = false;
     $('findings-block').hidden = true;
-    out.value = '';
-    $('out-count').textContent = 'not cleaned yet';
+    $('rw-result').hidden = true;
+    $('rw-prompt-block').hidden = true;
+    $('view-proof').disabled = true;
+    $('src-tally').textContent = 'Nothing to check yet.';
+    showProof(false);
+    renderOutput();
     return;
   }
 
   const o = stripOpts();
   const s = scan(text, o);
-  const c = clean(text, o);
+  cleaned = clean(text, o);
 
-  out.value = c.text;
-  $('out-count').textContent =
-    `${c.outputLength} characters · ${c.totalRemoved} removed · ${c.totalReplaced} replaced`;
-
-  renderFindings(s);
-  renderReveal(s, text, o);
+  const groups = groupFindings(s);
+  renderTally(groups);
+  renderFindings(s, groups);
+  renderProof(groups, text, o);
+  $('view-proof').disabled = !groups.length;
+  if (!groups.length) showProof(false);
+  renderOutput();
 }
 
-function renderFindings(s) {
+/* One numbered mark per kind of hidden character. A hidden message is spelled
+ * out with many different codepoints, so those share a single mark. */
+function groupFindings(s) {
+  const groups = [];
+  const tags = { kind: 'tag_chars', members: [] };
+  for (const f of s.findings) {
+    if (isTag(f.codepointInt)) {
+      if (!tags.members.length) groups.push(tags);
+      tags.members.push(f);
+    } else {
+      groups.push({ kind: f.kind, members: [f] });
+    }
+  }
+  for (const g of groups) {
+    g.count = g.members.reduce((n, f) => n + f.count, 0);
+    g.kept = g.members.reduce((n, f) => n + f.keptCount, 0);
+    g.offsets = g.members.flatMap((f) => f.offsets).sort((a, b) => a - b);
+    g.label = KIND_LABEL[g.kind] || 'Hidden character';
+    g.detail = g.members.length > 1
+      ? 'Unicode tag characters'
+      : `${g.members[0].name.toLowerCase()}, ${g.members[0].codepoint}`;
+  }
+  // Numbered in reading order, the way footnotes are.
+  groups.sort((a, b) => a.offsets[0] - b.offsets[0]);
+  groups.forEach((g, i) => { g.n = i + 1; });
+  return groups;
+}
+
+function renderTally(groups) {
+  const host = $('src-tally');
+  host.replaceChildren();
+  const kept = groups.reduce((n, g) => n + g.kept, 0);
+  const marks = groups.reduce((n, g) => n + g.count, 0) - kept;
+
+  if (!marks && !kept) {
+    host.appendChild(el('span', 'ok', 'No hidden characters found.'));
+    return;
+  }
+  if (marks) {
+    host.appendChild(el('b', null, String(marks)));
+    host.appendChild(document.createTextNode(
+      ` hidden or unusual ${marks === 1 ? 'character' : 'characters'} marked`));
+  } else {
+    host.appendChild(el('span', 'ok', 'Nothing to remove'));
+  }
+  if (kept) host.appendChild(el('span', 'stet', `, ${kept} kept on purpose`));
+}
+
+function renderFindings(s, groups) {
   const tbody = $('findings').querySelector('tbody');
   tbody.replaceChildren();
-  $('findings-block').hidden = false;
+  $('findings-block').hidden = !groups.length;
 
-  $('findings-summary').textContent = s.findings.length
-    ? `${s.totalFlagged} flagged, ${s.totalRemovable} removable across ${s.findings.length} distinct codepoint(s).`
-    : 'Nothing hidden in this text.';
+  $('findings-summary').textContent =
+    `${plural(s.totalFlagged, 'character')} marked, ${s.totalRemovable.toLocaleString()} ` +
+    `removed or replaced. Numbers match the marks in the Proof view.`;
 
-  for (const f of s.findings) {
+  for (const g of groups) {
     const tr = el('tr');
 
-    const cp = el('td');
-    cp.appendChild(el('span', 'cp', f.codepoint));
-    tr.appendChild(cp);
+    const mk = el('td');
+    mk.appendChild(el('span', 'mark' + (g.kept === g.count ? ' is-kept' : ''), String(g.n)));
+    tr.appendChild(mk);
 
-    tr.appendChild(el('td', 'uname', f.name));
+    const what = el('td', null, g.label);
+    // Unusual spaces and look-alikes turn up in ordinary typing too.
+    const unsure = g.members.some((f) => f.confidence !== 'probable');
+    what.appendChild(el('small', null, g.detail + (unsure ? '. Often harmless.' : '')));
+    tr.appendChild(what);
 
-    const kd = el('td');
-    const tag = el('span', 'kindtag', f.kind);
-    tag.dataset.kind = f.kind;
-    kd.appendChild(tag);
-    if (f.confidence !== 'probable') kd.appendChild(el('div', 'offsets', f.confidence));
-    tr.appendChild(kd);
-
-    tr.appendChild(el('td', 'num', String(f.count)));
-
-    const kp = el('td', 'num');
-    if (f.keptCount) {
-      kp.appendChild(el('span', 'kept-note', String(f.keptCount)));
-      kp.title = 'Preserved: ' + Object.keys(f.keptReasons).join(', ');
-    } else {
-      kp.textContent = '0';
+    tr.appendChild(el('td', 'num', String(g.count)));
+    const kp = el('td', 'num', String(g.kept));
+    if (g.kept) {
+      kp.title = 'Kept: ' +
+        [...new Set(g.members.flatMap((f) => Object.keys(f.keptReasons)))].join(', ');
     }
     tr.appendChild(kp);
 
-    const shown = f.offsets.slice(0, 10).join(', ');
-    tr.appendChild(el('td', 'offsets', shown + (f.offsets.length > 10 ? ', …' : '')));
-
+    tr.appendChild(el('td', 'pos',
+      g.offsets.slice(0, 10).join(', ') + (g.count > 10 ? ', …' : '')));
     tbody.appendChild(tr);
   }
 
-  const keptTotal = s.findings.reduce((n, f) => n + f.keptCount, 0);
+  const keptTotal = groups.reduce((n, g) => n + g.kept, 0);
   const note = $('kept-note');
   note.hidden = keptTotal === 0;
-  if (keptTotal) {
-    note.textContent =
-      `${keptTotal} character(s) were found but deliberately kept: they are ` +
-      `load-bearing, meaning emoji sequences or scripts like Persian and ` +
-      `Devanagari need them to render correctly. Removing them would corrupt the text.`;
-  }
+  note.textContent = keptTotal
+    ? `${plural(keptTotal, 'character')} kept on purpose, ringed in blue. Emoji and scripts ` +
+      `such as Persian and Devanagari need them to display correctly, so removing them ` +
+      `would damage the text.`
+    : '';
 }
 
-function renderReveal(s, text, opts) {
-  const block = $('reveal-block');
+function renderProof(groups, text, opts) {
   const host = $('reveal');
   const ruler = $('ruler');
   host.replaceChildren();
   ruler.replaceChildren();
+  if (!groups.length) return;
 
-  if (!s.findings.length) { block.hidden = true; return; }
-  block.hidden = false;
+  const byCp = new Map();
+  for (const g of groups) for (const f of g.members) byCp.set(f.codepointInt, [g, f]);
 
-  const meta = new Map(s.findings.map((f) => [f.codepointInt, f]));
+  // Offsets the cleaner will actually touch. A load-bearing character stays
+  // inside an "equal" run, so it is drawn as kept.
+  const touched = new Set();
+  let pos = 0;
+  for (const op of diffOps(text, opts)) {
+    if (op.op !== 'equal') touched.add(pos);
+    pos += charCount(op.text);
+  }
+
   const chars = Array.from(text);
-  const total = chars.length || 1;
   let plain = '';
   let n = 0;
-
   const flush = () => {
     if (plain) { host.appendChild(document.createTextNode(plain)); plain = ''; }
   };
 
-  // Which source offsets the cleaner will actually touch. A load-bearing
-  // character stays inside an "equal" run, so it never lands in this set and
-  // is drawn as a kept chip instead.
-  const removedPositions = new Set();
-  {
-    let pos = 0;
-    for (const op of diffOps(text, opts)) {
-      if (op.op !== 'equal') removedPositions.add(pos);
-      pos += Array.from(op.text).length;
-    }
-  }
-
   for (let i = 0; i < chars.length; i++) {
     const cp = chars[i].codePointAt(0);
-    const f = meta.get(cp);
-    if (!f) { plain += chars[i]; continue; }
+    const hit = byCp.get(cp);
+    if (!hit) { plain += chars[i]; continue; }
 
+    const [g, f] = hit;
+    const start = i;
+    const kept = !touched.has(i);
+
+    // A kept character has to stay in the run of text, or the emoji or word
+    // it holds together would fall apart in the proof.
+    if (kept) {
+      plain += chars[i];
+      while (i + 1 < chars.length && !touched.has(i + 1) &&
+             (byCp.has(chars[i + 1].codePointAt(0)) || /[\p{M}\p{L}\p{Extended_Pictographic}]/u.test(chars[i + 1]))) {
+        i++;
+        plain += chars[i];
+      }
+    }
     flush();
-    const willRemove = removedPositions.has(i);
-    const chip = el('span', 'chip' + (willRemove ? '' : ' is-kept'), shortLabel(cp, f.name));
-    chip.dataset.kind = f.kind;
-    chip.title =
-      `${f.codepoint} ${f.name} · ${f.kind} · offset ${i}` +
-      (willRemove ? '' : ' · KEPT: needed for rendering');
-    if (n < 60) chip.style.setProperty('--d', `${n * 12}ms`);
-    host.appendChild(chip);
 
-    if (f.kind === 'space') host.appendChild(document.createTextNode(' '));
+    let message = '';
+    if (!kept && isTag(cp)) {
+      message = tagText(cp);
+      while (i + 1 < chars.length && touched.has(i + 1) && isTag(chars[i + 1].codePointAt(0))) {
+        i++;
+        message += tagText(chars[i].codePointAt(0));
+      }
+    }
 
-    const tick = el('span', 'tick');
-    tick.style.left = `${(i / total) * 100}%`;
-    tick.style.background = `var(--k-${KIND_VAR[f.kind] || 'other'})`;
+    const mark = el('span', 'mark' + (kept ? ' is-kept' : '') +
+      (message || f.kind === 'confusable' ? ' long' : ''));
+    if (f.kind === 'confusable') mark.appendChild(el('span', 'letter', chars[start]));
+    mark.appendChild(document.createTextNode(String(g.n)));
+    if (message) {
+      mark.appendChild(document.createTextNode(' '));
+      mark.appendChild(el('q', null, message));
+    }
+    const fate = kept ? 'kept' : f.replacement ? 'replaced' : 'removed';
+    mark.title = `${g.label} (${g.detail}), position ${start}: ${fate}`;
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label',
+      `${g.label}${message ? ` reading “${message}”` : ''}${f.kind === 'confusable' ? ` ${chars[start]}` : ''}, ${fate}`);
+    if (n < 40) mark.style.setProperty('--d', `${n * 25}ms`);
+    host.appendChild(mark);
+    if (f.kind === 'space') plain += ' ';
+
+    const tick = el('i', kept ? 'kept' : null);
+    tick.style.left = `${(start / chars.length) * 100}%`;
     ruler.appendChild(tick);
     n++;
   }
   flush();
 }
 
-src.addEventListener('input', runStrip);
+/* The right-hand sheet: cleaned text straight away, rewritten text once there
+ * is some. Editing the source never throws a finished rewrite away. */
+function renderOutput() {
+  const tally = $('out-tally');
+  tally.replaceChildren();
+  $('out-views').hidden = !rewritten;
+
+  const showing = rewritten && !showCleaned ? 'rewritten' : 'cleaned';
+  const text = showing === 'rewritten' ? rewritten.result.text : cleaned?.text || '';
+  out.value = text;
+  $('copy-out').disabled = !text;
+  $('out-count').textContent = text ? plural(charCount(text), 'character') : '';
+  press(showing === 'rewritten' ? 'view-rewritten' : 'view-cleaned',
+    showing === 'rewritten' ? 'view-cleaned' : 'view-rewritten');
+
+  if (!text) { tally.textContent = 'Waiting for your text.'; return; }
+
+  if (showing === 'rewritten') {
+    if (rewritten.from !== cleaned?.text) {
+      tally.textContent = 'Your text or settings have changed since this rewrite. Run it again to update.';
+      return;
+    }
+    tally.appendChild(el('span', 'ok', 'Cleaned and rewritten.'));
+    tally.appendChild(document.createTextNode(
+      ` ${Math.round(rewritten.result.divergence * 100)}% of the wording changed.`));
+    return;
+  }
+
+  const fixed = cleaned.totalRemoved + cleaned.totalReplaced;
+  tally.appendChild(el('span', 'ok', fixed ? 'Hidden characters cleaned.' : 'Nothing needed removing.'));
+  if (!rewritten) tally.appendChild(document.createTextNode(' Not rewritten.'));
+}
+
+function loadText(text, note = '') {
+  src.value = text;
+  rewritten = null;
+  showCleaned = false;
+  $('rw-result').hidden = true;
+  $('rw-prompt-block').hidden = true;
+  $('run-note').hidden = true;
+  $('sample-note').textContent = note;
+  $('sample-note').hidden = !note;
+  runStrip();
+  if (!$('view-proof').disabled) showProof(true, true);
+}
+
+src.addEventListener('input', () => {
+  $('sample-note').hidden = true;
+  runStrip();
+});
+// Pasting is the moment people want the answer, so go straight to the proof.
+src.addEventListener('paste', () => {
+  setTimeout(() => { if (!$('view-proof').disabled) showProof(true, true); });
+});
 for (const id of ['opt-aggressive', 'opt-glue', 'opt-nfkc']) {
   $(id).addEventListener('change', runStrip);
 }
-$('btn-clean').addEventListener('click', runStrip);
-
-$('load-sample').addEventListener('click', () => {
-  src.value = watermarkedSample();
-  $('sample-note').hidden = false;
-  $('sample-note').textContent = SAMPLE_NOTE;
-  runStrip();
-});
+$('view-edit').addEventListener('click', () => { showProof(false); src.focus(); });
+$('view-proof').addEventListener('click', () => showProof(true, true));
+$('view-rewritten').addEventListener('click', () => { showCleaned = false; renderOutput(); });
+$('view-cleaned').addEventListener('click', () => { showCleaned = true; renderOutput(); });
+$('load-sample').addEventListener('click', () => loadText(watermarkedSample(), SAMPLE_NOTE));
 
 $('copy-out').addEventListener('click', async () => {
-  if (!out.value) { toast('Nothing to copy yet.'); return; }
   try {
     await navigator.clipboard.writeText(out.value);
-    toast('Cleaned text copied.');
   } catch {
-    out.select(); document.execCommand('copy'); toast('Cleaned text copied.');
+    out.select(); document.execCommand('copy');
   }
+  toast('Copied.');
 });
 
-/* ═════════════════════════════════════════════════════ REWRITE (Layer B) ══ */
+/* ════════════════════════════════════════════════════ REWRITE (Layer B) ══ */
 
-let currentMode = 'examples';
+let currentMode = 'key';
 let abortController = null;
 let localGenerate = null;
 let loadedLocalId = null;
@@ -275,27 +411,32 @@ function currentProvider() {
 }
 
 function setMode(mode) {
-  const changed = mode !== currentMode;
   currentMode = mode;
   $('cfg-key').hidden = mode !== 'key';
   $('cfg-local').hidden = mode !== 'local';
-  $('cfg-examples').hidden = mode !== 'examples';
-  $('cfg-shared').hidden = mode === 'examples';
-  $('rw-panes').hidden = mode === 'examples';
-  $('rw-controls').hidden = mode === 'examples';
-
-  // A result belongs to the mode that produced it. Leaving a real API result
-  // on screen after switching to Examples would place it directly above the
-  // notice saying the examples are hand-written, and the page would then
-  // contradict itself.
-  if (changed) {
-    $('rw-result').hidden = true;
-    $('rw-prompt-block').hidden = true;
-    $('rw-progress').textContent = '';
-  }
-
+  $('cfg-shared').hidden = mode === 'none';
+  $('run-note').hidden = true;
+  if (!abortController) $('run').textContent = mode === 'none' ? 'Clean' : 'Clean and rewrite';
   if (mode === 'local') refreshWebgpu();
+  updateSummary();
 }
+
+function updateSummary() {
+  const line = $('setup-summary');
+  if (currentMode === 'none') line.textContent = 'Rewriting is off';
+  else if (currentMode === 'local') {
+    line.textContent = `Rewrite with ${$('local-model').selectedOptions[0]?.textContent || 'an in-browser model'}`;
+  } else {
+    const ready = $('rw-key').value.trim();
+    line.textContent = `Rewrite with ${currentProvider().label}${ready ? '' : ': add a key'}`;
+  }
+}
+
+function openSetup(on) {
+  $('setup').hidden = !on;
+  $('setup-toggle').setAttribute('aria-expanded', String(on));
+}
+$('setup-toggle').addEventListener('click', () => openSetup($('setup').hidden));
 
 document.querySelectorAll('input[name="rwmode"]').forEach((r) => {
   r.addEventListener('change', () => r.checked && setMode(r.value));
@@ -364,7 +505,7 @@ async function fillModels(p, key) {
     (p.id === 'openrouter' ? ' (free ones only)' : '');
 }
 
-$('rw-provider').addEventListener('change', onProviderChange);
+$('rw-provider').addEventListener('change', () => { onProviderChange(); updateSummary(); });
 
 /* key field */
 
@@ -389,6 +530,7 @@ $('rw-key').addEventListener('input', () => {
   const key = $('rw-key').value.trim();
   keystore.setKey(p.id, key);
   updateKeyState();
+  updateSummary();
 });
 
 $('rw-key').addEventListener('change', () => fillModels(currentProvider(), $('rw-key').value.trim()));
@@ -404,6 +546,7 @@ $('key-clear').addEventListener('click', () => {
   keystore.clearKey(currentProvider().id);
   $('rw-key').value = '';
   updateKeyState();
+  updateSummary();
   toast('Key forgotten.');
 });
 
@@ -420,7 +563,7 @@ function initStrengths() {
   const sel = $('rw-strength');
   sel.replaceChildren();
   for (const s of STRENGTHS) {
-    const o = el('option', null, `${s.label}: ${s.blurb}`);
+    const o = el('option', null, s.label);
     o.value = s.id;
     sel.appendChild(o);
   }
@@ -433,14 +576,12 @@ function initStrengths() {
 
 $('rw-temp').addEventListener('input', (e) => { $('rw-temp-val').value = e.target.value; });
 $('rw-cand').addEventListener('input', (e) => { $('rw-cand-val').value = e.target.value; });
-$('rw-src').addEventListener('input', () => {
-  $('rw-src-count').textContent = `${$('rw-src').value.length} characters`;
-});
 
 /* local model */
 
 function initLocalModelSwitching() {
   $('local-model').addEventListener('change', () => {
+    updateSummary();
     if (loadedLocalId && loadedLocalId !== $('local-model').value) {
       localGenerate = null;
       $('local-status').textContent = 'Not loaded. This model will download on first use.';
@@ -471,24 +612,27 @@ function initLocalModels() {
   }
 }
 
-async function ensureLocalModel() {
+async function ensureLocalModel(onStatus = () => {}) {
   const id = $('local-model').value;
   // Keyed on the current selection. Caching on "have we loaded anything"
   // meant picking a different model after one was loaded kept using the old
   // one. loadLocalModel() caches per id itself.
   if (localGenerate && loadedLocalId === id) return localGenerate;
-  loadedLocalId = id;
   const status = $('local-status');
   const fill = $('local-progress');
 
-  localGenerate = await loadLocalModel(id, (p) => {
-    if (p.message) status.textContent = p.message;
+  const say = (m) => { status.textContent = m; onStatus(m); };
+
+  const generate = await loadLocalModel(id, (p) => {
+    if (p.message) say(p.message);
     if (typeof p.progress === 'number') {
       fill.style.width = `${p.progress}%`;
-      const file = p.file ? ` ${p.file}` : '';
-      status.textContent = `downloading${file} at ${p.progress.toFixed(0)}%`;
+      say(`Downloading the model: ${p.progress.toFixed(0)}%`);
     }
   });
+  // Recorded only once it has loaded, so a failed download can be retried.
+  localGenerate = generate;
+  loadedLocalId = id;
   fill.style.width = '100%';
   status.textContent = 'Model ready.';
   return localGenerate;
@@ -496,170 +640,158 @@ async function ensureLocalModel() {
 
 /* run */
 
+function notice(msg) {
+  $('run-note').textContent = msg;
+  $('run-note').hidden = !msg;
+}
+
 $('rw-preview').addEventListener('click', () => {
-  const text = $('rw-src').value;
-  if (!text) { toast('Paste some text first.'); return; }
+  if (!cleaned?.text.trim()) { notice('Paste some text first, then open the prompt.'); return; }
   $('rw-prompt-block').hidden = false;
-  $('rw-prompt').textContent = buildPrompt(text, $('rw-strength').value);
+  $('rw-prompt').textContent = buildPrompt(cleaned.text, $('rw-strength').value);
+  $('rw-prompt-block').scrollIntoView({ block: 'nearest' });
 });
 
-$('rw-cancel').addEventListener('click', () => {
-  abortController?.abort();
-  toast('Cancelled.');
-});
+$('rw-cancel').addEventListener('click', () => abortController?.abort());
 
-$('rw-run').addEventListener('click', async () => {
-  const text = $('rw-src').value;
-  if (!text.trim()) { toast('Paste some text first.'); return; }
-
-  const btn = $('rw-run');
-  const provider = currentProvider();
-  const key = $('rw-key').value.trim();
-
-  if (currentMode === 'key' && !key) {
-    toast('Add your API key first, or switch to the in-browser model.', true);
+$('run').addEventListener('click', async () => {
+  notice('');
+  runStrip();
+  if (!cleaned?.text.trim()) {
+    notice('Paste some text first, or load the sample.');
+    showProof(false);
+    src.focus();
     return;
   }
 
-  abortController = new AbortController();
+  if (currentMode === 'none') {
+    showCleaned = true;
+    renderOutput();
+    return;
+  }
+
+  const provider = currentProvider();
+  const key = $('rw-key').value.trim();
+  // A model on the visitor's own machine usually needs no key.
+  if (currentMode === 'key' && !key && !provider.editableEndpoint) {
+    notice('Hidden characters are cleaned. To rewrite as well, add an API key below, or choose “In my browser”, which needs no key.');
+    openSetup(true);
+    $('rw-key').focus();
+    return;
+  }
+
+  const btn = $('run');
+  const from = cleaned.text;
+  const progress = (m) => { $('out-tally').textContent = m; };
+  const controller = new AbortController();
+  abortController = controller;
   $('rw-cancel').hidden = false;
   busy(btn, true, 'Rewriting…');
-  $('rw-progress').textContent = '';
+  progress('Hidden characters cleaned. Rewriting…');
 
+  let failure = '';
   try {
     let gen = null;
     if (currentMode === 'local') {
-      $('rw-progress').textContent = 'preparing the model…';
-      gen = await ensureLocalModel();
+      progress('Preparing the model. The first time is a large download.');
+      gen = await ensureLocalModel(progress);
+      if (controller.signal.aborted) throw new DOMException('cancelled', 'AbortError');
     }
 
-    const result = await rewrite(text, {
-      provider,
+    const result = await rewrite(from, {
+      // An in-browser run has no provider; naming one would credit it wrongly.
+      provider: gen ? null : provider,
       endpoint: provider.editableEndpoint ? $('rw-endpoint').value.trim() : null,
       key,
-      model: $('rw-model').value.trim() || provider.defaultModel,
+      model: gen ? $('local-model').value : $('rw-model').value.trim() || provider.defaultModel,
       strength: $('rw-strength').value,
       temperature: parseFloat($('rw-temp').value),
       candidates: parseInt($('rw-cand').value, 10),
-      signal: abortController.signal,
+      signal: controller.signal,
       localGenerate: gen,
-      onProgress: (m) => { $('rw-progress').textContent = m; },
+      onProgress: (m) => progress(`Rewriting: ${m}`),
     });
 
-    $('rw-out').value = result.text;
-    $('rw-out-count').textContent = `${result.outputLength} characters`;
-    showResult(result);
-    $('rw-prompt-block').hidden = false;
-    $('rw-prompt').textContent = result.prompt;
-    toast('Rewrite complete.');
+    rewritten = src.value ? { result, from } : null;
+    showCleaned = false;
+    if (rewritten) showResult(result);
   } catch (e) {
-    if (e.name === 'AbortError') {
-      $('rw-progress').textContent = 'cancelled';
-    } else {
-      toast(e instanceof RewriteError ? e.message : `Rewrite failed: ${e.message}`, true);
-      $('rw-progress').textContent = '';
-    }
+    if (e.name === 'AbortError' || controller.signal.aborted) toast('Cancelled.');
+    else failure = e instanceof RewriteError ? e.message : `The rewrite failed: ${e.message}`;
   } finally {
     busy(btn, false);
     $('rw-cancel').hidden = true;
     abortController = null;
+    btn.textContent = currentMode === 'none' ? 'Clean' : 'Clean and rewrite';
+    renderOutput();
+    if (failure) notice(failure);
   }
 });
 
 function showResult(r) {
   $('rw-result').hidden = false;
-  const lengthPct = Math.round((r.lengthRatio - 1) * 100);
-  const lengthBit = r.withinTolerance
-    ? `${r.outputWords} of ${r.inputWords} words, on target`
-    : `${r.outputWords} of ${r.inputWords} words ` +
-      `(${lengthPct >= 0 ? '+' : ''}${lengthPct}%), off target`;
+  const style = STRENGTHS.find((x) => x.id === r.strength)?.label || r.strength;
   $('rw-stats').textContent =
-    `${r.provider} · ${r.model || 'in-browser'} · ${r.strength} · ${lengthBit}` +
-    (r.sections > 1 ? ` · ${r.sections} sections` : '');
-
-  const pct = Math.round(r.divergence * 100);
-  $('div-meter').hidden = false;
-  const fill = $('div-fill');
-  fill.style.width = `${pct}%`;
-  fill.className = 'meter-fill' + (pct >= 70 ? ' good' : pct >= 50 ? ' mid' : '');
-  $('div-label').textContent = `${pct}% diverged`;
-
-  const lenEl = $('len-label');
-  if (lenEl) {
-    lenEl.textContent = r.withinTolerance
-      ? `length on target (±${Math.round(r.tolerance * 100)}%)`
-      : `length ${lengthPct >= 0 ? '+' : ''}${lengthPct}% vs source`;
-    lenEl.className = 'meter-label ' + (r.withinTolerance ? 'good-text' : 'warn-text');
-  }
+    `${style}, by ${r.model || 'the model'}${r.provider === 'in-browser' ? ' in your browser' : ` through ${r.provider}`}. ` +
+    `${Math.round(r.divergence * 100)}% of the wording changed.`;
 
   const notes = $('rw-notes');
   notes.replaceChildren();
   for (const n of r.notes) notes.appendChild(el('li', null, n));
   if (r.candidates.length > 1) {
     notes.appendChild(el('li', null,
-      'Candidate divergences: ' +
+      'Attempts changed ' +
       r.candidates.map((c) => `${Math.round(c.divergence * 100)}%`).join(', ') +
-      '. Kept the highest.'));
+      ' of the wording.'));
   }
+  $('rw-prompt-block').hidden = false;
+  $('rw-prompt').textContent = r.prompt;
 }
 
-$('rw-copy').addEventListener('click', async () => {
-  const text = $('rw-out').value;
-  if (!text) { toast('Nothing to copy yet.'); return; }
-  try {
-    await navigator.clipboard.writeText(text);
-    toast('Rewritten text copied.');
-  } catch {
-    $('rw-out').select(); document.execCommand('copy'); toast('Rewritten text copied.');
-  }
-});
+/* ═════════════════════════════════════════════════════════════ EXAMPLES ══ */
 
-/* worked examples */
+function toClean() {
+  openTab('clean');
+  window.scrollTo({ top: 0 });
+}
+
+function exampleSide(label, text, isCode) {
+  const side = el('div', 'example-side');
+  side.appendChild(el('span', 'label', label));
+  side.appendChild(isCode ? el('pre', null, text) : document.createTextNode(text));
+  return side;
+}
 
 function renderExamples() {
   const host = $('examples-list');
   host.replaceChildren();
 
   for (const ex of EXAMPLES) {
+    const style = STRENGTHS.find((s) => s.id === ex.strength);
     const card = el('div', 'example');
-
     const head = el('div', 'example-head');
-    head.appendChild(el('h4', null, ex.title));
-    const tag = el('span', 'kindtag', ex.strength);
-    tag.dataset.kind = 'zwj_family';
-    head.appendChild(tag);
+    head.appendChild(el('h3', null, ex.title));
     const d = Math.round(divergence(ex.before, ex.after) * 100);
-    head.appendChild(el('span', 'pane-meta', `${d}% diverged`));
-    const useBtn = el('button', 'mini', 'Try this text');
+    head.appendChild(el('span', 'meta', `${style?.label || ex.strength} style, ${d}% changed`));
+    const useBtn = el('button', 'btn btn-small', 'Try this text');
+    useBtn.type = 'button';
     useBtn.addEventListener('click', () => {
-      $('rw-src').value = ex.before;
-      $('rw-src-count').textContent = `${ex.before.length} characters`;
+      loadText(ex.before);
       $('rw-strength').value = ex.strength;
-      $('strength-note').textContent =
-        STRENGTHS.find((s) => s.id === ex.strength)?.blurb || '';
-      document.querySelector('input[name="rwmode"][value="key"]').checked = true;
-      setMode('key');
-      $('rw-src').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      $('strength-note').textContent = style?.blurb || '';
+      toClean();
     });
     head.appendChild(useBtn);
     card.appendChild(head);
 
     const body = el('div', 'example-body');
-    const before = el('div', 'example-side');
-    before.appendChild(el('span', 'example-label', 'Before'));
-    before.appendChild(document.createTextNode(ex.before));
-    const after = el('div', 'example-side');
-    after.appendChild(el('span', 'example-label', 'After'));
-    after.appendChild(document.createTextNode(ex.after));
-    body.append(before, after);
+    const isCode = ex.strength === 'code';
+    body.append(exampleSide('Before', ex.before, isCode), exampleSide('After', ex.after, isCode));
     card.appendChild(body);
-
-    if (ex.note) card.appendChild(el('div', 'example-note', ex.note));
+    if (ex.note) card.appendChild(el('p', 'example-note', ex.note));
     host.appendChild(card);
   }
 }
-
-/* ═════════════════════════════════════════════════════════════ EXAMPLES ══ */
 
 const DEMOS = [
   {
@@ -674,12 +806,13 @@ const DEMOS = [
     make: () => 'The​ board⁠ approved​ the⁠ budget​ on Tuesday.',
   },
   {
-    title: 'Homoglyph substitution',
-    body: 'Cyrillic letters that look identical to Latin ones. Try it, then turn on Aggressive mode to fold them back.',
+    title: 'Look-alike letters',
+    body: 'Cyrillic letters that look identical to Latin ones. Loading this also turns on “Replace look-alike letters”.',
+    aggressive: true,
     make: () => 'Bank of Amerіca sent the invoice.',
   },
   {
-    title: 'Legitimate joiners kept',
+    title: 'Characters worth keeping',
     body: 'Not every invisible character is a watermark. Emoji sequences and Persian text need theirs. This sample should come back unchanged.',
     make: () => 'family \u{1F469}‍\u{1F467} and Persian پ‌ر',
   },
@@ -689,21 +822,18 @@ function renderDemoCards() {
   const host = $('demo-cards');
   host.replaceChildren();
   for (const d of DEMOS) {
-    const card = el('div', 'card on');
-    const h = el('h4', null, d.title);
-    card.appendChild(h);
-    card.appendChild(el('p', null, d.body));
-    const btn = el('button', 'mini', 'Load into Strip');
-    btn.style.marginTop = '10px';
+    const row = el('div', 'finding-demo');
+    row.appendChild(el('h3', null, d.title));
+    row.appendChild(el('p', null, d.body));
+    const btn = el('button', 'btn btn-small', 'Try this text');
+    btn.type = 'button';
     btn.addEventListener('click', () => {
-      src.value = d.make();
-      $('sample-note').hidden = true;
-      runStrip();
-      openTab('strip');
-      src.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      $('opt-aggressive').checked = Boolean(d.aggressive);
+      loadText(d.make());
+      toClean();
     });
-    card.appendChild(btn);
-    host.appendChild(card);
+    row.appendChild(btn);
+    host.appendChild(row);
   }
 }
 
@@ -716,9 +846,9 @@ function renderProviderTable() {
     tr.appendChild(el('td', null, p.label));
     const yn = el('td');
     yn.appendChild(el('span', p.browserDirect ? 'yes' : 'no',
-      p.browserDirect ? 'yes' : 'no, local app only'));
+      p.browserDirect ? 'Yes' : 'No, local app only'));
     tr.appendChild(yn);
-    tr.appendChild(el('td', 'uname', p.freeNote || ''));
+    tr.appendChild(el('td', null, p.freeNote || ''));
     tbody.appendChild(tr);
   }
 }
@@ -735,19 +865,19 @@ function boot() {
   renderProviderTable();
 
   $('key-remember').checked = keystore.rememberEnabled();
-  setMode('examples');
+  setMode('key');
 
   // ?sample=1 preloads the marked sample, so a link can show the tool doing
   // something instead of landing on an empty box.
   if (new URLSearchParams(location.search).get('sample') === '1') {
-    src.value = watermarkedSample();
-    $('sample-note').hidden = false;
-    $('sample-note').textContent = SAMPLE_NOTE;
+    loadText(watermarkedSample(), SAMPLE_NOTE);
+  } else {
+    runStrip();
   }
-  runStrip();
 
   const hash = location.hash.replace('#', '');
-  if (TABS.includes(hash)) openTab(hash);
+  const tab = OLD_HASHES[hash] || hash;
+  if (TABS.includes(tab)) openTab(tab);
 }
 
 boot();

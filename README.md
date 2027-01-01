@@ -38,12 +38,22 @@ straight from the page to whichever provider you pick, using your own key. The
 site never sees the key, because there is no server for it to reach. Open the
 network tab and you will see a single request, to the provider's own domain.
 
-| Mode | Needs | Gets you |
+Paste a draft and the page marks every hidden character where it sits, then
+**Clean and rewrite** runs both layers in one go. You choose how the rewrite
+runs:
+
+| Rewrite | Needs | Gets you |
 |---|---|---|
-| Strip (Layer A) | nothing | The real cleaner, running locally in JavaScript |
-| Rewrite → examples | nothing | Worked before/after pairs with live divergence scores |
-| Rewrite → in-browser model | a ~500 MB download, WebGPU | A real rewrite with no key. Weak output; it shows the mechanism |
-| Rewrite → your API key | a free-tier key | The real thing |
+| With my API key | a free-tier key | The real thing |
+| In my browser | a ~500 MB download, WebGPU | A real rewrite with no key. Weak output; it shows the mechanism |
+| Don't rewrite | nothing | Layer A only: the real cleaner, running locally in JavaScript |
+
+The Examples tab has texts with real hidden characters to try, and hand-written
+before/after pairs for each rewrite style with live divergence scores.
+
+Statistical watermarks can't be detected from the text alone, so the page never
+claims to have found one. The rewrite replaces the word choices that would
+carry it.
 
 Free providers reachable from a browser: **OpenRouter** (dozens of `:free`
 models through one integration), Google AI Studio, Mistral, DeepSeek, and

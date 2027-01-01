@@ -41,7 +41,7 @@ BROWSERS = [
 REQUIRED = {
     "example cards": 'class="example"',
     "provider list": '<option value="openrouter"',
-    "demo cards": "Load into Strip",
+    "demo cards": 'class="finding-demo"',
 }
 
 ERROR_RE = re.compile(
