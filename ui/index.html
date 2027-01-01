@@ -39,7 +39,7 @@
         <span class="pane-meta" id="src-count">0 characters</span>
       </div>
       <textarea id="src" spellcheck="false"
-        placeholder="Paste text here to see what is hiding in it."></textarea>
+        placeholder="Paste your text here."></textarea>
     </div>
 
     <div class="pane">
@@ -69,7 +69,7 @@
   <div class="reveal-block" id="reveal-block" hidden>
     <div class="section-head">
       <h3>Reveal</h3>
-      <p>Every hidden character, materialized where it sits.</p>
+      <p>Hidden characters, shown where they are in the text.</p>
     </div>
     <div class="ruler" id="ruler" aria-hidden="true"></div>
     <div class="reveal" id="reveal"></div>
@@ -211,7 +211,7 @@
   <p class="drawer-note">
     Layer A removes characters. This does something different: it sends your text
     to a second model and keeps that model's wording. Token-sampling watermarks
-    live in the first model's word choices, so they do not survive the trip.
+    are in the first model's word choices, so a rewrite disrupts them.
     Use a model from a different vendor than the one that wrote the text.
   </p>
 

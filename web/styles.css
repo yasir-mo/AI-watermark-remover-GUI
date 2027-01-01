@@ -119,11 +119,6 @@ main { max-width: 1440px; margin: 0 auto; padding: 28px var(--gutter) 72px; }
 .sheet-foot .stet { color: var(--blue); }
 .sheet-foot .ok { color: var(--green); font-weight: 600; }
 
-/* Where the marks fall across the whole text. */
-.ruler { position: relative; height: 8px; margin: 8px 32px 8px; background: #eef0f1; }
-.ruler i { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--red); }
-.ruler i.kept { background: var(--blue); }
-
 /* The signature: a proofreader's pencil ring around each hidden character. */
 .mark {
   display: inline-block; min-width: 1.5em; padding: 0 .4em; margin: 0 .12em;
@@ -275,7 +270,7 @@ td.pos { color: var(--ink-2); min-width: 12ch; overflow-wrap: anywhere; }
   .sheets { gap: 20px; }
   .sheet-head { padding: 12px 16px 8px 20px; }
   .sheet-body { padding-left: 20px; padding-right: 20px; }
-  .sheet-foot, .ruler { margin-left: 20px; margin-right: 20px; }
+  .sheet-foot { margin-left: 20px; margin-right: 20px; }
   .honest { margin-left: 0; flex-basis: 100%; }
   .finding-demo { grid-template-columns: 1fr auto; padding: 16px 20px; }
   .finding-demo p { grid-column: 1; }

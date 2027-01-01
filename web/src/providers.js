@@ -30,7 +30,7 @@ export const PROVIDERS = [
       'qwen/qwen-2.5-72b-instruct:free',
     ],
     freeNote:
-      'Aggregates many models. Anything with a “:free” suffix costs nothing.',
+      'Many models. Those ending in “:free” cost nothing.',
     // OpenRouter asks callers to identify themselves; harmless and public.
     extraHeaders: () => ({
       // Guarded: this module is also imported by the Node test runner,
@@ -56,7 +56,7 @@ export const PROVIDERS = [
     keyPrefix: 'AIza',
     defaultModel: 'gemini-2.0-flash',
     fallbackModels: ['gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash'],
-    freeNote: 'Generous free tier. Note the non-standard /v1beta/openai path.',
+    freeNote: 'Has a free tier.',
   },
   {
     id: 'mistral',
@@ -67,7 +67,7 @@ export const PROVIDERS = [
     keyUrl: 'https://console.mistral.ai/api-keys',
     defaultModel: 'mistral-small-latest',
     fallbackModels: ['mistral-small-latest', 'open-mistral-nemo', 'ministral-8b-latest'],
-    freeNote: 'Free experiment tier on la Plateforme.',
+    freeNote: 'Has a free tier.',
     filterModels: (list) => list.map((m) => m.id).sort(),
   },
   {

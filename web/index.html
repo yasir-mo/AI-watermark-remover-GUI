@@ -3,19 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ScrubAI: strip AI watermarks from text</title>
-<meta name="description" content="Remove invisible Unicode watermarks and displace statistical token-sampling watermarks. Runs entirely in your browser.">
+<title>ScrubAI: remove AI watermarks from text</title>
+<meta name="description" content="Find and remove hidden Unicode characters in text, then rewrite it with a second model to disrupt statistical watermarks. Runs in your browser.">
 
 <!-- Metadata for link previews when the page is shared. -->
 <link rel="canonical" href="https://yasir-mo.github.io/AI-watermark-remover-GUI/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ScrubAI">
-<meta property="og:title" content="ScrubAI: strip AI watermarks from text">
-<meta property="og:description" content="Find and remove invisible Unicode characters hidden in text, then rewrite through a second model to displace statistical watermarks. No account, no upload, and no server. It runs in your browser.">
+<meta property="og:title" content="ScrubAI: remove AI watermarks from text">
+<meta property="og:description" content="Find and remove hidden Unicode characters in text, then rewrite it with a second model to disrupt statistical watermarks. Runs in your browser.">
 <meta property="og:url" content="https://yasir-mo.github.io/AI-watermark-remover-GUI/">
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="ScrubAI: strip AI watermarks from text">
-<meta name="twitter:description" content="Invisible Unicode watermarks, revealed and removed in your browser. Bring your own key for the rewrite layer, or use it with no key at all.">
+<meta name="twitter:title" content="ScrubAI: remove AI watermarks from text">
+<meta name="twitter:description" content="Find and remove hidden Unicode characters in text, then rewrite it with a second model to disrupt statistical watermarks. Runs in your browser.">
 
 <!-- No server, and the page handles API keys, so script injection is the only
      realistic way a key leaks. Lock the origins down. 'wasm-unsafe-eval' and
@@ -63,9 +63,8 @@
 <section class="panel" id="tab-clean" role="tabpanel" aria-labelledby="t-clean">
 
   <div class="intro">
-    <h1>Proofread for what you can’t see.</h1>
-    <p>Paste your draft. Hidden characters are marked and removed, then a second
-      model rewrites the wording, in one go.</p>
+    <h1>Remove AI watermarks from text</h1>
+    <p>Paste your text. Hidden characters are marked and removed, then a second model rewrites the wording.</p>
   </div>
 
   <div class="sheets">
@@ -82,7 +81,6 @@
       <textarea id="src" class="sheet-body" spellcheck="false" aria-labelledby="h-src"
         placeholder="Paste your draft here."></textarea>
       <div class="sheet-body proof" id="reveal" tabindex="0" role="region" aria-label="Your text with hidden characters marked" hidden></div>
-      <div class="ruler" id="ruler" aria-hidden="true" hidden></div>
       <p class="sheet-foot" id="src-tally">Nothing to check yet.</p>
     </section>
 
@@ -110,7 +108,7 @@
       <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
     <p class="honest"><strong>Statistical watermarks can’t be detected from the text alone.</strong>
-      They sit in the word choices, so the rewrite replaces those. It can’t prove a mark is gone.</p>
+      Rewriting changes the word choices that carry them, but can’t prove they’re gone.</p>
   </div>
   <p class="notice" id="run-note" role="alert" hidden></p>
 
@@ -118,9 +116,9 @@
     <fieldset class="modes">
       <legend>How should the rewrite run?</legend>
       <label class="mode"><input type="radio" name="rwmode" value="key" checked>
-        <span><strong>With my API key</strong> Best quality. Free tiers available.</span></label>
+        <span><strong>With my API key</strong> Better results. Some providers are free.</span></label>
       <label class="mode"><input type="radio" name="rwmode" value="local">
-        <span><strong>In my browser</strong> No key. Large download, weaker output.</span></label>
+        <span><strong>In my browser</strong> No key needed. Large download, weaker results.</span></label>
       <label class="mode"><input type="radio" name="rwmode" value="none">
         <span><strong>Don’t rewrite</strong> Only remove hidden characters.</span></label>
     </fieldset>
@@ -155,8 +153,7 @@
       </div>
       <label class="check"><input type="checkbox" id="key-remember">
         <span><strong>Remember the key on this device</strong> Anyone using this browser profile could read it. Otherwise it’s dropped when the tab closes.</span></label>
-      <p class="small">Your text and key go straight from this page to the provider. This site has no server.
-        Your browser’s network tab will show requests to the provider’s own domain and nowhere else.</p>
+      <p class="small">Your text and key go directly to the provider. This site has no server.</p>
     </div>
 
     <div id="cfg-local" hidden>
@@ -173,7 +170,7 @@
           <small id="local-status">Not loaded.</small>
         </div>
       </div>
-      <p class="small">A model this small is a weak paraphraser. A free-tier key with a large model gives far better results.</p>
+      <p class="small">These are small models. A larger one through an API key rewrites much better.</p>
     </div>
 
     <div id="cfg-shared">
@@ -186,12 +183,12 @@
         <label class="field">
           <span>Temperature <output id="rw-temp-val">0.9</output></span>
           <input type="range" id="rw-temp" min="0" max="2" step="0.1" value="0.9">
-          <small>Higher wanders further from the original wording.</small>
+          <small>Higher values change the wording more.</small>
         </label>
         <label class="field">
           <span>Attempts <output id="rw-cand-val">1</output></span>
           <input type="range" id="rw-cand" min="1" max="5" step="1" value="1">
-          <small>Keeps the attempt that differs most. Costs at least one call each.</small>
+          <small>Keeps the one that changed most. Each uses at least one API call.</small>
         </label>
       </div>
       <button class="link" id="rw-preview" type="button">Show the exact prompt</button>
@@ -217,7 +214,6 @@
   <div id="findings-block" class="block" hidden>
     <h2>Marks in your text</h2>
     <p id="findings-summary"></p>
-    <p class="small" id="sample-note" hidden></p>
     <div class="table-wrap" id="findings-wrap">
       <table id="findings">
         <thead><tr>
@@ -232,7 +228,7 @@
 
   <div id="rw-prompt-block" class="block" hidden>
     <h2>The exact prompt</h2>
-    <p class="small">What the model is sent for your text. Long texts are split into sections, each with its own prompt.</p>
+    <p class="small">Long texts are split into sections, each with its own prompt.</p>
     <pre class="preview" id="rw-prompt" tabindex="0"></pre>
   </div>
 </section>
@@ -241,11 +237,11 @@
 <section class="panel" id="tab-examples" role="tabpanel" aria-labelledby="t-examples" hidden>
   <h1>Examples</h1>
   <h2>Hidden characters</h2>
-  <p class="lead">Each one loads real text with real hidden characters into the Clean tab.</p>
+  <p class="lead">Load one into the Clean tab to see what gets marked.</p>
   <div class="demos" id="demo-cards"></div>
   <h2>Rewrites</h2>
-  <p class="lead"><strong>The “after” texts were written by hand to show what each style aims for.</strong>
-    They are not model output. The percentage is real: it’s worked out by the same function that scores an actual rewrite.</p>
+  <p class="lead"><strong>The “after” texts were written by hand, not by a model.</strong>
+    They show what each style aims for. The percentage is how much of the wording changed.</p>
   <div id="examples-list"></div>
 </section>
 
@@ -253,80 +249,51 @@
 <section class="panel" id="tab-about" role="tabpanel" aria-labelledby="t-about" hidden>
   <div class="prose">
     <h1>How it works</h1>
-    <h2>Two different problems</h2>
+
+    <h2>Hidden characters</h2>
     <p>
-      <strong>Layer A, invisible characters.</strong> Zero-width spaces,
-      joiners, bidi controls, variation selectors and Unicode tag characters can
-      be embedded in text without showing on screen. Tag characters can carry a
-      whole hidden string. Removing them is deterministic and lossless: they are
-      either present or they are not, and you can verify the result by running
-      the scan again. This runs in your browser, in JavaScript, with no key.
-    </p>
-    <p>
-      <strong>Layer B, statistical watermarks.</strong> A model can bias its
-      own token sampling with a secret key. Kirchenbauer's KGW scheme hashes
-      preceding tokens to split the vocabulary into a green list and a red list,
-      then nudges green tokens upward. Google's SynthID-Text runs a tournament
-      between candidates instead. Either way the mark <em>is</em> the word
-      choices, so there is nothing to delete. A second model rewriting the prose
-      samples from its own distribution and does not reproduce the first model's
-      pattern.
+      Text can contain characters that don’t show on screen, such as zero-width
+      spaces, text direction controls and Unicode tag characters. They survive
+      copy and paste, and tag characters can spell out a whole message. This
+      page finds and removes them in your browser. Paste the result back in to
+      check it.
     </p>
 
-    <h2>What this does not do</h2>
+    <h2>Statistical watermarks</h2>
+    <p>
+      Some models favour certain words in a pattern set by a secret key. KGW
+      and Google’s SynthID-Text both work this way. The pattern is in the
+      wording, so there is no character to remove. A second model rewrites the
+      text in its own wording, which disrupts the pattern.
+    </p>
+
+    <h2>Limits</h2>
     <ul>
-      <li>
-        <strong>Layer B is not a guarantee.</strong> It displaces a token-level
-        watermark; it does not prove absence. It is weaker against
-        paragraph-level schemes such as SemStamp and PostMark than against the
-        token-level ones currently deployed. Nothing here makes text
-        “undetectable”.
-      </li>
-      <li>
-        <strong>Rewriting costs quality.</strong> If you would rewrite with a
-        cheaper model anyway, generating with that model directly is simpler.
-        Layer B is useful when you wanted a stronger model's reasoning and will
-        spend a paraphrase pass on hygiene.
-      </li>
-      <li>
-        <strong>Use a different vendor.</strong> Rewriting Claude output with
-        Claude, or Gemini output with Gemini, can re-apply the same mark.
-      </li>
-      <li>
-        <strong>This page is text only.</strong> Files, image metadata, C2PA
-        manifests and PDFs need the local tool.
-      </li>
+      <li>A rewrite can’t prove that a watermark is gone, and it doesn’t make
+        text undetectable. It works less well on paragraph-level schemes such
+        as SemStamp and PostMark.</li>
+      <li>Rewriting can lower the quality of the text.</li>
+      <li>Use a model from a different company than the one that wrote the
+        text. The same company’s model may add the same watermark again.</li>
+      <li>This page only handles text. For files, images and PDFs, use the
+        <a id="repo-link-2" href="https://github.com/yasir-mo/AI-watermark-remover-GUI" target="_blank" rel="noopener">local app</a>.</li>
     </ul>
 
-    <h2>Where your data goes</h2>
+    <h2>Where your text goes</h2>
     <p>
-      Layer A never leaves your browser. Layer B sends your text to whichever
-      provider you choose, using your key, directly. This site has no backend
-      to route it through. The opt-in in-browser model sends nothing anywhere,
-      but downloads model weights from a CDN on first use.
+      Removing hidden characters happens in your browser. Rewriting with an API
+      key sends your text directly to the provider you choose. The in-browser
+      model sends your text nowhere, but downloads from a CDN the first time.
     </p>
 
     <h2>Providers</h2>
-    <p>
-      A browser can only call providers that permit cross-origin requests. These
-      were verified by preflight; the ones that block browsers still work in the
-      local app, where a Python process makes the call and CORS never applies.
-    </p>
+    <p>Some providers block requests from web pages. Those work in the local app.</p>
     <div class="table-wrap">
       <table class="data" id="provider-table">
         <thead><tr><th>Provider</th><th>From this page</th><th>Notes</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
-
-    <h2>The full toolkit</h2>
-    <p>
-      This page is the text half. The local tool also strips C2PA manifests,
-      EXIF, XMP and document properties from PNG, JPEG, WebP, SVG, PDF, DOCX,
-      ODT, HTML and Markdown, and ships a CLI, an HTTP service and an agent
-      skill.
-      <a id="repo-link-2" href="https://github.com/yasir-mo/AI-watermark-remover-GUI" target="_blank" rel="noopener">Source and install instructions</a>.
-    </p>
   </div>
 </section>
 

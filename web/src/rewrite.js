@@ -19,7 +19,7 @@ export const STRENGTHS = [
   {
     id: 'humanize',
     label: 'Humanize',
-    blurb: 'Different rhythm, no formulaic AI transitions.',
+    blurb: 'Different rhythm and fewer stock phrases.',
   },
   {
     id: 'code',
@@ -614,8 +614,8 @@ export async function rewrite(text, opts) {
     layerAReport = cleaned;
     if (cleaned.totalRemoved || cleaned.totalReplaced) {
       notes.push(
-        `The rewrite model introduced ${cleaned.totalRemoved} invisible ` +
-          `character(s) of its own. Layer A removed them.`,
+        `The model's output had ${cleaned.totalRemoved + cleaned.totalReplaced} invisible or unusual ` +
+          `character(s). They were removed or replaced.`,
       );
     }
   }
@@ -642,24 +642,21 @@ export async function rewrite(text, opts) {
     notes.push(
       `Length: ${outputWords} words against ${sourceWords} in the source ` +
         `(${ratio >= 1 ? '+' : ''}${Math.round((ratio - 1) * 100)}%), outside the ` +
-        `${Math.round(tolerance * 100)}% target. The model was asked again and ` +
-        `this was its closest attempt. A larger model holds a length target ` +
-        `much better than a 0.5B one.`,
+        `${Math.round(tolerance * 100)}% target. This was the closest attempt. ` +
+        `A larger model may get closer.`,
     );
   }
 
   notes.push(
-    'Cross-vendor hygiene: rewrite with a model from a different vendor than ' +
-      'the one that wrote the text. Rewriting with the origin model can ' +
-      're-apply the same watermark key.',
+    'Use a model from a different vendor than the one that wrote the text. ' +
+      'The same vendor’s model may add the same watermark again.',
   );
 
   const finalDivergence = divergence(text, best);
   if (finalDivergence < 0.5) {
     notes.push(
-      `Divergence is only ${(finalDivergence * 100).toFixed(0)}%. The wording ` +
-        `barely changed, so some of the original token pattern may survive. ` +
-        `Try a higher temperature, more candidates, or a stronger setting.`,
+      `The wording barely changed (${(finalDivergence * 100).toFixed(0)}%), so a ` +
+        `watermark may remain. Try a higher temperature or more attempts.`,
     );
   }
 

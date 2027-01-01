@@ -1,20 +1,15 @@
 # ScrubAI
 
-One model scrubs off what another model signed.
-
-Finds and removes the marks that AI tools attach to text and files: invisible
+ScrubAI finds and removes the marks that AI tools attach to text and files: invisible
 Unicode characters, C2PA provenance manifests, EXIF and XMP metadata, document
 properties, and (through a rewrite pass) statistical token-sampling
 watermarks.
 
-Built for people who want their own work to be their own: no attribution
-metadata riding along in a file they wrote, edited, and are publishing under
-their own name. It runs entirely on your machine. Nothing is uploaded anywhere
-unless you deliberately point Layer B at a remote endpoint.
+It runs on your machine. Nothing is uploaded unless you point Layer B at a
+remote endpoint.
 
-The core is **Python 3.10+ standard library only**. No Flask, no FastAPI, no
-pip install. Optional tools and heavy ML backends are detected at runtime and
-never required.
+The core needs only the Python 3.10+ standard library. Optional tools and ML
+backends are detected at runtime.
 
 ```
 ┌─ Layer A ──────────── invisible Unicode ────────── lossless, deterministic ─┐
@@ -28,52 +23,35 @@ never required.
            (drag-drop, diff, batch)     (an AI agent as the CLI)
 ```
 
-## Try it without installing anything
+## Web demo
 
 A static build of the text layers runs at
 **[yasir-mo.github.io/AI-watermark-remover-GUI](https://yasir-mo.github.io/AI-watermark-remover-GUI/)**.
 
-There is no backend. Layer A runs in your browser, and Layer B sends your text
-straight from the page to whichever provider you pick, using your own key. The
-site never sees the key, because there is no server for it to reach. Open the
-network tab and you will see a single request, to the provider's own domain.
+The site has no server. Layer A runs in your browser. Layer B sends your text
+directly to the provider you pick, using your own key.
 
-Paste a draft and the page marks every hidden character where it sits, then
-**Clean and rewrite** runs both layers in one go. You choose how the rewrite
-runs:
+Paste your text and the page marks the hidden characters in it. **Clean and
+rewrite** runs both layers. There are three ways to run the rewrite:
 
-| Rewrite | Needs | Gets you |
+| Option | Needs | Result |
 |---|---|---|
-| With my API key | a free-tier key | The real thing |
-| In my browser | a ~500 MB download, WebGPU | A real rewrite with no key. Weak output; it shows the mechanism |
-| Don't rewrite | nothing | Layer A only: the real cleaner, running locally in JavaScript |
+| With my API key | an API key; some providers are free | Rewritten by the model you choose |
+| In my browser | a 350 to 500 MB download, ideally WebGPU | Rewritten by a small model, with weaker results |
+| Don't rewrite | nothing | Hidden characters removed only |
 
-The Examples tab has texts with real hidden characters to try, and hand-written
-before/after pairs for each rewrite style with live divergence scores.
+Statistical watermarks can't be detected from the text alone. The rewrite
+changes the word choices that carry them, but can't prove they are gone.
 
-Statistical watermarks can't be detected from the text alone, so the page never
-claims to have found one. The rewrite replaces the word choices that would
-carry it.
+The demo works with OpenRouter, Google AI Studio, Mistral, DeepSeek and Hugging
+Face. Groq, Cerebras and Together block requests from web pages, so use the
+local app for those, and for files, metadata and PDFs.
 
-Free providers reachable from a browser: **OpenRouter** (dozens of `:free`
-models through one integration), Google AI Studio, Mistral, DeepSeek, and
-Hugging Face. Groq, Cerebras and Together send no CORS headers, so a browser
-cannot call them. They work in the local app below, where Python makes the
-request and CORS never applies.
+### Keeping the two copies of Layer A in step
 
-The site is text only. Files, metadata and PDFs need the local tool.
-
-### Layer A exists twice, on purpose
-
-The web build ships its own JavaScript copy of Layer A so it can run with no
-server. Two implementations of watermark-stripping logic could drift, and the
-failure would be quiet. The site would report text as clean when the CLI
-would still find marks in it.
-
-The two are pinned together. `tools/gen_web_assets.py` generates both the
-JavaScript codepoint tables and a set of conformance vectors from the Python
-source, and CI runs those same vectors against both runtimes. A divergence
-fails the build and blocks the deploy.
+The demo uses a JavaScript copy of Layer A. `tools/gen_web_assets.py` generates
+its codepoint tables and a set of conformance vectors from the Python source.
+CI runs the vectors against both, and a mismatch blocks the deploy.
 
 ```bash
 python -m tools.gen_web_assets          # regenerate after touching Layer A
@@ -90,7 +68,7 @@ python -m scrubai.server
 
 Open <http://127.0.0.1:8765/ui/>.
 
-No install step and no dependencies. To get the CLI entry points on your PATH:
+There is nothing to install. To put the CLI commands on your PATH:
 
 ```bash
 pip install -e .
@@ -109,10 +87,10 @@ the port is published to loopback only.
 ## Command line
 
 ```bash
-# What is hiding in this text?
+# List hidden characters
 python -m scrubai.cli.inspect_text article.md
 
-# Take it out
+# Remove them
 python -m scrubai.cli.clean_text article.md -o article.clean.md --stats
 
 # Strip a file's metadata, plus Layer A if it is a text format
@@ -124,7 +102,7 @@ python -m scrubai.cli.rewrite_text draft.txt --backend ollama --model llama3.1 \
     --strength humanize --candidates 3
 ```
 
-`inspect_text` exits `1` when it finds something, so it drops into a pipeline:
+`inspect_text` exits `1` when it finds something:
 
 ```bash
 python -m scrubai.cli.inspect_text --json post.md | jq .findings
@@ -132,8 +110,7 @@ python -m scrubai.cli.inspect_text --json post.md | jq .findings
 
 ## Layer A: invisible characters
 
-Deterministic and lossless. These characters are either in your text or they
-are not, and after cleaning they are not. You can verify it by re-inspecting.
+This step is deterministic. To check the result, inspect the cleaned text again.
 
 **Removed:** soft hyphen, combining grapheme joiner, Arabic letter mark,
 zero-width spaces and joiners (U+200B–U+200F), bidi overrides and isolates,
@@ -148,10 +125,10 @@ mathematical space, and ideographic space all become a plain U+0020.
 folded to ASCII. Off by default, because it corrupts text that is legitimately
 Cyrillic or Greek.
 
-### It will not break your emoji
+### Characters that are kept
 
-Some invisible characters do real work. The cleaner checks context before
-removing anything:
+Some text needs its invisible characters, so the cleaner checks the context
+before removing them:
 
 | Kept | Because |
 |---|---|
@@ -184,18 +161,18 @@ text, which is why it is opt-in.
 | HTML | `<meta name="generator">`, JSON-LD `AIGeneratedContent` blocks, `data-ai-*` attributes, AI comments. Unrelated JSON-LD is left alone |
 | Markdown | AI-related YAML frontmatter keys. Your other keys survive |
 
-### PDFs are the honest caveat
+### PDF
 
-PDF is the one format where the result depends on what is installed. The tier
-is always reported in `metadata.tier`.
+The result for PDFs depends on which tools are installed. `metadata.tier`
+reports which tier was used.
 
 | Tier | Requires | What you get |
 |---|---|---|
-| `exiftool+qpdf` | both | qpdf rewrites the file structure. The metadata bytes are **gone** |
-| `exiftool` | exiftool | An incremental update. The old metadata objects usually **remain in the file**, unreferenced but recoverable |
-| `stdlib` | nothing | Regex removal of XMP packets and `/Info` strings. Anything inside an object stream is **out of reach** |
+| `exiftool+qpdf` | both | qpdf rewrites the file structure. The metadata is removed |
+| `exiftool` | exiftool | An incremental update. The old metadata objects usually stay in the file and can be recovered |
+| `stdlib` | nothing | Regex removal of XMP packets and `/Info` strings. Anything inside an object stream is not removed |
 
-Install `exiftool` and `qpdf`, or use the Docker image, if a PDF matters.
+For full removal, install `exiftool` and `qpdf` or use the Docker image.
 
 ## Layer B: statistical watermarks
 
@@ -205,11 +182,8 @@ list" and a "red list", then nudges green tokens upward before sampling.
 Google's SynthID-Text runs a tournament between candidate tokens instead.
 Detection recomputes the same partition and tests how green the text is.
 
-There is nothing to delete. The mark *is* the word choices.
-
-So Layer B rewrites the text with a second model. That model samples from its
-own distribution, using its own key or none, so the original pattern does not
-carry over.
+The watermark is in the word choices, so there are no characters to remove.
+Layer B rewrites the text with a second model, which disrupts the pattern.
 
 ```bash
 python -m scrubai.cli.rewrite_text draft.md \
@@ -228,30 +202,22 @@ by bigram Jaccard distance, penalizing candidates whose length drifted past 2×
 or below 0.5×. Afterwards it runs Layer A over the output, because rewrite
 models introduce their own invisible characters.
 
-### The tradeoff, stated plainly
+### When to use it
 
-Rewriting costs quality. If you are going to rewrite with a cheaper model
-anyway, generating with that model in the first place is simpler. Layer B earns
-its place when you specifically wanted a stronger model's reasoning and you are
-willing to spend a paraphrase pass on hygiene.
-
-If quality matters more, use the lossless path (Layer A plus metadata
-stripping) and keep your original prose.
+Rewriting can lower the quality of the text. To keep your original wording, use
+only Layer A and metadata removal.
 
 **Use a different vendor than the one that wrote the text.** Rewriting Claude
 output with Claude, or Gemini output with Gemini, can re-apply the same mark.
 
-## What this does not do
+## Limits
 
-- **It is not a detection-evasion guarantee.** Layer A and metadata stripping
-  are verifiable removals. Layer B displaces a watermark without proving its
-  absence, and it is weaker against paragraph-level schemes like SemStamp and
-  PostMark than against the token-level ones currently deployed.
-- **Pixel and audio watermarks survive all of it.** Removing a C2PA manifest
-  from an image does nothing to a watermark encoded in the pixels. That is what
-  the optional CtrlRegen backend is for.
-- **A removed mark is not a claim about origin.** The tool changes files; it
-  does not change what happened.
+- It doesn't guarantee that text will pass a detector. Layer B can't prove that
+  a watermark is gone, and it works less well on paragraph-level schemes such as
+  SemStamp and PostMark.
+- It doesn't remove watermarks in pixels or audio. For images, see the optional
+  CtrlRegen backend.
+- Removing a mark doesn't change how a file was made.
 
 ## The HTTP service
 
@@ -288,7 +254,7 @@ build step, no CDN, and no external requests (the CSP blocks them).
 
 - **Text**: split-pane editor, a findings table with codepoints and offsets,
   and a *reveal* view that renders every hidden character as a labelled chip
-  where it actually sits, with a position ruler across the document. After
+  in place, with a position ruler across the document. After
   cleaning, a character-level diff.
 - **Files**: drag and drop, per-layer findings, download the stripped file,
   before-and-after comparison.
@@ -331,7 +297,7 @@ pip install -e ".[dev]"
 pytest
 ```
 
-248 tests. Fixtures are generated at runtime, so no binaries live in the repo.
+Fixtures are generated at runtime, so there are no binaries in the repo.
 Coverage includes every magic-byte prefix, each load-bearing preservation rule,
 the tag-run regression, atomic writes under concurrent readers, symlink
 rejection, auth, and raw-socket path traversal.

@@ -8,7 +8,7 @@
 import { clean, scan, diffOps } from './layer-a.js';
 import { PROVIDERS, browserProviders, byId, listModels } from './providers.js';
 import { STRENGTHS, buildPrompt, divergence, rewrite, RewriteError } from './rewrite.js';
-import { EXAMPLES, SAMPLE_NOTE, watermarkedSample } from './examples.js';
+import { EXAMPLES, watermarkedSample } from './examples.js';
 import * as keystore from './keystore.js';
 import { MODELS, loadLocalModel, webgpuUsable } from './local-model.js';
 
@@ -117,7 +117,6 @@ function showProof(on, fresh = false) {
   const proof = $('reveal');
   src.hidden = on;
   proof.hidden = !on;
-  $('ruler').hidden = !on;
   proof.classList.toggle('fresh', on && fresh);
   press(on ? 'view-proof' : 'view-edit', on ? 'view-edit' : 'view-proof');
 }
@@ -146,7 +145,7 @@ function runStrip() {
 
   const groups = groupFindings(s);
   renderTally(groups);
-  renderFindings(s, groups);
+  renderFindings(groups);
   renderProof(groups, text, o);
   $('view-proof').disabled = !groups.length;
   if (!groups.length) showProof(false);
@@ -198,17 +197,16 @@ function renderTally(groups) {
   } else {
     host.appendChild(el('span', 'ok', 'Nothing to remove'));
   }
-  if (kept) host.appendChild(el('span', 'stet', `, ${kept} kept on purpose`));
+  if (kept) host.appendChild(el('span', 'stet', `, ${kept} kept`));
 }
 
-function renderFindings(s, groups) {
+function renderFindings(groups) {
   const tbody = $('findings').querySelector('tbody');
   tbody.replaceChildren();
   $('findings-block').hidden = !groups.length;
 
   $('findings-summary').textContent =
-    `${plural(s.totalFlagged, 'character')} marked, ${s.totalRemovable.toLocaleString()} ` +
-    `removed or replaced. Numbers match the marks in the Proof view.`;
+    'The numbers match the marks in the Proof view.';
 
   for (const g of groups) {
     const tr = el('tr');
@@ -240,17 +238,14 @@ function renderFindings(s, groups) {
   const note = $('kept-note');
   note.hidden = keptTotal === 0;
   note.textContent = keptTotal
-    ? `${plural(keptTotal, 'character')} kept on purpose, ringed in blue. Emoji and scripts ` +
-      `such as Persian and Devanagari need them to display correctly, so removing them ` +
-      `would damage the text.`
+    ? 'Marks in blue were kept. Some emoji, and scripts such as Persian and ' +
+      'Devanagari, need these characters to display correctly.'
     : '';
 }
 
 function renderProof(groups, text, opts) {
   const host = $('reveal');
-  const ruler = $('ruler');
   host.replaceChildren();
-  ruler.replaceChildren();
   if (!groups.length) return;
 
   const byCp = new Map();
@@ -318,10 +313,6 @@ function renderProof(groups, text, opts) {
     if (n < 40) mark.style.setProperty('--d', `${n * 25}ms`);
     host.appendChild(mark);
     if (f.kind === 'space') plain += ' ';
-
-    const tick = el('i', kept ? 'kept' : null);
-    tick.style.left = `${(start / chars.length) * 100}%`;
-    ruler.appendChild(tick);
     n++;
   }
   flush();
@@ -346,7 +337,7 @@ function renderOutput() {
 
   if (showing === 'rewritten') {
     if (rewritten.from !== cleaned?.text) {
-      tally.textContent = 'Your text or settings have changed since this rewrite. Run it again to update.';
+      tally.textContent = 'Your text has changed since this rewrite. Run it again to update.';
       return;
     }
     tally.appendChild(el('span', 'ok', 'Cleaned and rewritten.'));
@@ -356,27 +347,22 @@ function renderOutput() {
   }
 
   const fixed = cleaned.totalRemoved + cleaned.totalReplaced;
-  tally.appendChild(el('span', 'ok', fixed ? 'Hidden characters cleaned.' : 'Nothing needed removing.'));
+  tally.appendChild(el('span', 'ok', fixed ? 'Hidden characters removed.' : 'Nothing needed removing.'));
   if (!rewritten) tally.appendChild(document.createTextNode(' Not rewritten.'));
 }
 
-function loadText(text, note = '') {
+function loadText(text) {
   src.value = text;
   rewritten = null;
   showCleaned = false;
   $('rw-result').hidden = true;
   $('rw-prompt-block').hidden = true;
   $('run-note').hidden = true;
-  $('sample-note').textContent = note;
-  $('sample-note').hidden = !note;
   runStrip();
   if (!$('view-proof').disabled) showProof(true, true);
 }
 
-src.addEventListener('input', () => {
-  $('sample-note').hidden = true;
-  runStrip();
-});
+src.addEventListener('input', runStrip);
 // Pasting is the moment people want the answer, so go straight to the proof.
 src.addEventListener('paste', () => {
   setTimeout(() => { if (!$('view-proof').disabled) showProof(true, true); });
@@ -388,7 +374,7 @@ $('view-edit').addEventListener('click', () => { showProof(false); src.focus(); 
 $('view-proof').addEventListener('click', () => showProof(true, true));
 $('view-rewritten').addEventListener('click', () => { showCleaned = false; renderOutput(); });
 $('view-cleaned').addEventListener('click', () => { showCleaned = true; renderOutput(); });
-$('load-sample').addEventListener('click', () => loadText(watermarkedSample(), SAMPLE_NOTE));
+$('load-sample').addEventListener('click', () => loadText(watermarkedSample()));
 
 $('copy-out').addEventListener('click', async () => {
   try {
@@ -553,8 +539,8 @@ $('key-clear').addEventListener('click', () => {
 $('key-remember').addEventListener('change', (e) => {
   keystore.setRemember(e.target.checked);
   toast(e.target.checked
-    ? 'Key will persist in this browser. Anyone using this profile can read it.'
-    : 'Key will be dropped when the tab closes.');
+    ? 'Key saved in this browser.'
+    : 'Key will be forgotten when the tab closes.');
 });
 
 /* strength + sliders */
@@ -596,9 +582,8 @@ async function refreshWebgpu() {
   warn.hidden = ok;
   if (!ok) {
     warn.textContent =
-      'WebGPU is not available in this browser, so the model would run on the ' +
-      'CPU, which will be very slow. Chrome or Edge on a recent machine ' +
-      'gives the best result. Using an API key avoids the download entirely.';
+      'This browser doesn’t support WebGPU, so the model will run very slowly. ' +
+      'Use a recent version of Chrome or Edge, or an API key.';
   }
 }
 
@@ -674,7 +659,7 @@ $('run').addEventListener('click', async () => {
   const key = $('rw-key').value.trim();
   // A model on the visitor's own machine usually needs no key.
   if (currentMode === 'key' && !key && !provider.editableEndpoint) {
-    notice('Hidden characters are cleaned. To rewrite as well, add an API key below, or choose “In my browser”, which needs no key.');
+    notice('Hidden characters removed. To rewrite the text too, add an API key or choose “In my browser”.');
     openSetup(true);
     $('rw-key').focus();
     return;
@@ -687,13 +672,13 @@ $('run').addEventListener('click', async () => {
   abortController = controller;
   $('rw-cancel').hidden = false;
   busy(btn, true, 'Rewriting…');
-  progress('Hidden characters cleaned. Rewriting…');
+  progress('Rewriting…');
 
   let failure = '';
   try {
     let gen = null;
     if (currentMode === 'local') {
-      progress('Preparing the model. The first time is a large download.');
+      progress('Preparing the model…');
       gen = await ensureLocalModel(progress);
       if (controller.signal.aborted) throw new DOMException('cancelled', 'AbortError');
     }
@@ -732,8 +717,7 @@ function showResult(r) {
   $('rw-result').hidden = false;
   const style = STRENGTHS.find((x) => x.id === r.strength)?.label || r.strength;
   $('rw-stats').textContent =
-    `${style}, by ${r.model || 'the model'}${r.provider === 'in-browser' ? ' in your browser' : ` through ${r.provider}`}. ` +
-    `${Math.round(r.divergence * 100)}% of the wording changed.`;
+    `${style}, by ${r.model || 'the model'}${r.provider === 'in-browser' ? ' in your browser' : ` through ${r.provider}`}.`;
 
   const notes = $('rw-notes');
   notes.replaceChildren();
@@ -744,7 +728,7 @@ function showResult(r) {
       r.candidates.map((c) => `${Math.round(c.divergence * 100)}%`).join(', ') +
       ' of the wording.'));
   }
-  $('rw-prompt-block').hidden = false;
+  // Stays closed unless the visitor asked for it.
   $('rw-prompt').textContent = r.prompt;
 }
 
@@ -795,25 +779,25 @@ function renderExamples() {
 
 const DEMOS = [
   {
-    title: 'A hidden tracking ID',
-    body: 'Text can carry an invisible identifier built from Unicode tag characters. It survives copy and paste and shows up nowhere on screen.',
+    title: 'Hidden ID',
+    body: 'An ID written in Unicode tag characters, which don’t show on screen.',
     make: () => 'Quarterly Report' +
       [...'ID:4471'].map((c) => String.fromCodePoint(0xe0000 + c.codePointAt(0))).join(''),
   },
   {
-    title: 'Zero-width spacing',
-    body: 'Zero-width spaces and word joiners scattered through a paragraph encode a pattern without changing how it reads.',
+    title: 'Zero-width characters',
+    body: 'Zero-width spaces and word joiners between ordinary words.',
     make: () => 'The​ board⁠ approved​ the⁠ budget​ on Tuesday.',
   },
   {
     title: 'Look-alike letters',
-    body: 'Cyrillic letters that look identical to Latin ones. Loading this also turns on “Replace look-alike letters”.',
+    body: 'A Cyrillic letter in place of a Latin one. Also turns on “Replace look-alike letters”.',
     aggressive: true,
     make: () => 'Bank of Amerіca sent the invoice.',
   },
   {
-    title: 'Characters worth keeping',
-    body: 'Not every invisible character is a watermark. Emoji sequences and Persian text need theirs. This sample should come back unchanged.',
+    title: 'Characters that are kept',
+    body: 'Joiners that emoji and Persian text need. This sample comes back unchanged.',
     make: () => 'family \u{1F469}‍\u{1F467} and Persian پ‌ر',
   },
 ];
@@ -870,7 +854,7 @@ function boot() {
   // ?sample=1 preloads the marked sample, so a link can show the tool doing
   // something instead of landing on an empty box.
   if (new URLSearchParams(location.search).get('sample') === '1') {
-    loadText(watermarkedSample(), SAMPLE_NOTE);
+    loadText(watermarkedSample());
   } else {
     runStrip();
   }
