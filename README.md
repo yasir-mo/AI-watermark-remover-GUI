@@ -37,15 +37,18 @@ rewrite** runs both layers. There are three ways to run the rewrite:
 | Option | Needs | Result |
 |---|---|---|
 | With my API key | an API key; some providers are free | Rewritten by the model you choose |
-| In my browser | a 350 to 500 MB download, ideally WebGPU | Rewritten by a small model, with weaker results |
+| In my browser | a 500 to 760 MB download and a browser with WebGPU | Rewritten by a small model, with weaker results |
 | Don't rewrite | nothing | Hidden characters removed only |
 
 Statistical watermarks can't be detected from the text alone. The rewrite
 changes the word choices that carry them, but can't prove they are gone.
 
-The demo works with OpenRouter, Google AI Studio, Mistral, DeepSeek and Hugging
-Face. Groq, Cerebras and Together block requests from web pages, so use the
-local app for those, and for files, metadata and PDFs.
+The demo works with OpenRouter, Groq, Google AI Studio, Mistral, Hugging Face,
+DeepSeek and Together. Cerebras blocks requests from web pages, so use the local
+app for that, and for files, metadata and PDFs.
+
+A model can change a fact while it rewrites. The page rejects broken output and
+warns you about numbers that changed, but it can't check names or meaning.
 
 ### Keeping the two copies of Layer A in step
 

@@ -205,6 +205,10 @@ const PREAMBLE_RE =
 
 const ROLE_MARKER_RE = /<\|[^|>]*\|>/g;
 
+// Some models put their working in the answer. An unclosed block means the
+// model ran out of room before it reached the answer, so nothing is left.
+const THINK_RE = /<think(?:ing)?>[\s\S]*?(?:<\/think(?:ing)?>|$)/gi;
+
 /**
  * Clean up what a small model actually returns.
  *
@@ -219,7 +223,7 @@ export function tidyModelOutput(raw, { prompt = '', unwrapQuotes = true } = {}) 
   const needle = String(prompt).trim();
   if (needle && t.startsWith(needle)) t = t.slice(needle.length).trim();
 
-  t = t.replace(ROLE_MARKER_RE, '').trim();
+  t = t.replace(THINK_RE, '').replace(ROLE_MARKER_RE, '').trim();
   t = t.replace(PREAMBLE_RE, '').trim();
 
   // Unwrap a fence only when the whole output is one fenced block.
@@ -356,6 +360,86 @@ export function lengthNudge(actualWords, band) {
   );
 }
 
+/* ── is the output any good? ─────────────────────────────────────────────── */
+
+const FIGURE_RE = /\d+(?:[.,:]\d+)*/g;
+const figuresIn = (text) =>
+  new Set((String(text).match(FIGURE_RE) || []).map((n) => n.replace(/,(?=\d{3})/g, '')));
+
+/**
+ * Figures that went missing or turned up from nowhere. Small models change
+ * numbers ("12%" became "18%" in testing), and nothing else here would notice:
+ * a wrong number scores as well as a right one on length and divergence.
+ */
+export function figureChanges(source, candidate) {
+  const before = figuresIn(source);
+  const after = figuresIn(candidate);
+  return {
+    missing: [...before].filter((n) => !after.has(n)),
+    added: [...after].filter((n) => !before.has(n)),
+  };
+}
+
+const symbolShare = (text) => {
+  const all = String(text).replace(/\s/g, '');
+  return all ? 1 - (all.match(/[\p{L}\p{M}\p{N}]/gu) || []).length / all.length : 1;
+};
+
+const variety = (words) => new Set(words).size / Math.max(1, words.length);
+
+/**
+ * False for output that is not a rewrite at all: empty, a fragment, a run of
+ * symbols, or a phrase on a loop. A broken model scores 100% divergence, so
+ * without this check its output would be reported as a success.
+ */
+export function isUsable(source, candidate) {
+  const from = String(source).toLowerCase().match(WORD_RE) || [];
+  const to = String(candidate).toLowerCase().match(WORD_RE) || [];
+  if (!from.length) return true;
+  if (!to.length) return false;
+  if (from.length >= 12 && to.length < from.length * 0.4) return false;
+  if (symbolShare(candidate) > Math.max(0.35, symbolShare(source) * 2)) return false;
+  // Longer text repeats more words anyway, so compare equal lengths.
+  const n = Math.min(from.length, to.length);
+  if (n >= 20 && variety(to.slice(-n)) < variety(from.slice(0, n)) * 0.45) return false;
+  return true;
+}
+
+/** Below this, the "rewrite" is the source handed back. */
+export const COPIED = 0.15;
+
+/** Everything wrong with an attempt, and how badly. 0 is a clean pass. */
+function judge(source, candidate, band, strength) {
+  const words = countWords(candidate);
+  const inBand = words >= band.min && words <= band.max;
+  const usable = isUsable(source, candidate);
+  const figures = figureChanges(source, candidate);
+  // A short source can have nothing worth changing.
+  const copied = strength !== 'code' && band.target >= 12 && divergence(source, candidate) < COPIED;
+  const wrong = figures.missing.length + figures.added.length;
+  const penalty =
+    (usable ? 0 : 100) + (copied ? 20 : 0) + Math.min(wrong, 10) * 2 +
+    (inBand ? 0 : Math.min(1.9, 0.5 + Math.abs(words - band.target) / Math.max(1, band.target)));
+  return { words, inBand, usable, figures, copied, penalty };
+}
+
+/** Tell the model what was wrong with its last attempt. */
+function correction(verdict, band) {
+  const parts = [];
+  if (!verdict.inBand) parts.push(lengthNudge(verdict.words, band).trim());
+  if (verdict.copied) {
+    parts.push('Your previous attempt repeated the source almost word for word. ' +
+      'Use different words and a different sentence order.');
+  }
+  const { missing, added } = verdict.figures;
+  if (verdict.usable && (missing.length || added.length)) {
+    parts.push('Your previous attempt changed the figures. ' +
+      (missing.length ? `Keep these exactly, as digits: ${missing.slice(0, 12).join(', ')}. ` : '') +
+      (added.length ? `Do not include: ${added.slice(0, 12).join(', ')}.` : ''));
+  }
+  return parts.length ? `${parts.join('\n').trim()}\n\n` : '';
+}
+
 export function scoreCandidate(original, candidate) {
   const notes = [];
   let score = divergence(original, candidate);
@@ -371,10 +455,34 @@ export function scoreCandidate(original, candidate) {
 
 /* ── transport ───────────────────────────────────────────────────────────── */
 
-export class RewriteError extends Error {}
+/** `field` names the setting to fix, where there is one: 'key' or 'model'. */
+export class RewriteError extends Error {
+  constructor(message, { field = null } = {}) {
+    super(message);
+    this.field = field;
+  }
+}
+
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const stop = () => { clearTimeout(t); reject(new DOMException('aborted', 'AbortError')); };
+    const t = setTimeout(() => { signal?.removeEventListener('abort', stop); resolve(); }, ms);
+    if (signal?.aborted) stop();
+    else signal?.addEventListener('abort', stop, { once: true });
+  });
+}
+
+// Room for a model to think before it answers. Thinking is counted against
+// max_tokens, so a cap sized to the answer alone comes back empty.
+const THINKING_ROOM = 4000;
+
+const BUSY = new Set([429, 502, 503, 529]);
+const RETRY_WAITS = [6, 20];
+const LONGEST_WAIT = 45;
 
 async function callModel({
-  provider, endpoint, key, model, prompt, temperature, signal, maxTokens,
+  provider, endpoint, key, model, modelInfo, prompt, temperature, signal, maxTokens,
+  onProgress = () => {},
 }) {
   const url = endpoint || provider.endpoint;
   if (!url) throw new RewriteError('No endpoint configured for this provider.');
@@ -393,50 +501,81 @@ async function callModel({
   if (key) headers.Authorization = `Bearer ${key}`;
   if (provider.extraHeaders) Object.assign(headers, provider.extraHeaders());
 
-  let resp;
-  try {
-    resp = await fetch(url, {
-      method: 'POST',
-      headers,
-      signal,
-      // No credentials, no cookies. Only the bearer token the user supplied.
-      credentials: 'omit',
-      redirect: 'error',
-      body: JSON.stringify({
-        model,
-        messages: [{ role: 'user', content: prompt }],
-        temperature,
-        // Without a cap a model can keep going well past the source length.
-        ...(maxTokens ? { max_tokens: maxTokens } : {}),
-      }),
-    });
-  } catch (e) {
-    if (e.name === 'AbortError') throw e;
-    // A CORS rejection surfaces here as an opaque TypeError.
-    throw new RewriteError(
-      `Could not reach ${parsed.host}. If this provider blocks browser ` +
-        `requests (CORS), use the local app instead. Original error: ${e.message}`,
-    );
-  }
+  const body = JSON.stringify({
+    model,
+    messages: [{ role: 'user', content: prompt }],
+    temperature,
+    // Without a cap a model can keep going well past the source length.
+    ...(maxTokens ? { max_tokens: maxTokens + (provider.headroom ?? THINKING_ROOM) } : {}),
+    ...(provider.tuning?.(model || '', modelInfo) || {}),
+  });
 
-  const raw = await resp.text();
-  let data = null;
-  try { data = JSON.parse(raw); } catch { /* keep raw for the message */ }
+  let resp;
+  let raw;
+  let data;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      resp = await fetch(url, {
+        method: 'POST',
+        headers,
+        signal,
+        // No credentials, no cookies. Only the bearer token the user supplied.
+        credentials: 'omit',
+        redirect: 'error',
+        body,
+      });
+      raw = await resp.text();
+    } catch (e) {
+      if (e.name === 'AbortError') throw e;
+      // A CORS rejection surfaces here as an opaque TypeError.
+      throw new RewriteError(
+        `Could not reach ${parsed.host}. Check your connection. If this provider ` +
+          `blocks requests from web pages, use the local app instead. (${e.message})`,
+      );
+    }
+    data = null;
+    try { data = JSON.parse(raw); } catch { /* keep raw for the message */ }
+
+    // Free plans allow a few requests a minute, and a long text needs several.
+    // Waiting keeps the sections already rewritten. A daily limit won't clear.
+    if (!BUSY.has(resp.status) || attempt >= RETRY_WAITS.length) break;
+    if (/per[ -]day|daily|quota|credit/i.test(raw)) break;
+    const asked = Number.parseFloat(resp.headers?.get?.('retry-after') ?? '');
+    const wait = Number.isFinite(asked) ? asked : RETRY_WAITS[attempt];
+    if (wait > LONGEST_WAIT) break;
+    onProgress(`${provider.label} is busy, trying again in ${Math.ceil(wait)} s`);
+    await sleep(wait * 1000, signal);
+  }
 
   if (!resp.ok) {
-    const detail = data?.error?.message || raw.slice(0, 300);
-    if (resp.status === 401 || resp.status === 403) {
-      throw new RewriteError(`Key rejected by ${provider.label} (HTTP ${resp.status}). ${detail}`);
+    // Google wraps its error in an array; Mistral calls it `detail`.
+    const err = Array.isArray(data) ? data[0] : data;
+    const said = err?.error?.message || err?.message || err?.error || err?.detail || raw;
+    const detail = (typeof said === 'string' ? said : JSON.stringify(said)).slice(0, 300);
+    if (resp.status === 401 || resp.status === 403 || /api key/i.test(detail)) {
+      throw new RewriteError(
+        `${provider.label} didn’t accept the key. It said: ${detail}`, { field: 'key' });
     }
     if (resp.status === 429) {
-      throw new RewriteError(`Rate limited by ${provider.label}. ${detail}`);
+      throw new RewriteError(
+        `Rate limited by ${provider.label}. Wait a little, or choose another model. It said: ${detail}`);
     }
-    throw new RewriteError(`HTTP ${resp.status} from ${provider.label}: ${detail}`);
+    if (resp.status === 404 || /model/i.test(detail)) {
+      throw new RewriteError(
+        `${provider.label} couldn’t run “${model}”. Choose another model. It said: ${detail}`,
+        { field: 'model' });
+    }
+    throw new RewriteError(`${provider.label} returned an error (HTTP ${resp.status}). It said: ${detail}`);
   }
 
-  const content = data?.choices?.[0]?.message?.content;
-  if (!content) {
-    throw new RewriteError(`${provider.label} returned no content: ${raw.slice(0, 200)}`);
+  const choice = data?.choices?.[0];
+  const content = choice?.message?.content;
+  if (typeof content !== 'string' || !content.trim()) {
+    throw new RewriteError(
+      choice?.finish_reason === 'length'
+        ? `“${model}” used up its limit before it wrote anything. Choose another model.`
+        : `${provider.label} sent back an empty reply. Try again, or choose another model.`,
+      { field: 'model' });
   }
   return content.trim();
 }
@@ -449,6 +588,7 @@ async function rewriteChunk(text, opts) {
     endpoint = null,
     key = '',
     model,
+    modelInfo = null, // the provider's own description of it, when listed
     strength = 'paraphrase',
     temperature = 0.9,
     candidates = 1,
@@ -471,7 +611,8 @@ async function rewriteChunk(text, opts) {
     ? (prompt) => localGenerate(prompt, { temperature, signal, maxNewTokens: maxTokens })
     : (prompt) =>
         callModel({
-          provider, endpoint, key, model, prompt, temperature, signal, maxTokens,
+          provider, endpoint, key, model, modelInfo, prompt, temperature, signal, maxTokens,
+          onProgress,
         });
 
   // Small models add preambles, fences and role markers. Strip them before
@@ -511,37 +652,36 @@ async function rewriteChunk(text, opts) {
     return generate(nudge + prompt);
   };
 
-  // Ask again when an attempt misses the band, telling the model what it
-  // actually produced. The prompt alone is a request; this is the part that
-  // makes the length hold. The closest attempt is kept if none land in band.
+  // Ask again when an attempt misses the length, changes a figure or hands the
+  // source back, telling the model what was wrong. The prompt alone is a
+  // request; this is the part that makes it hold. If no attempt is clean, the
+  // least bad one is kept and the caller reports what is wrong with it.
   const attempt = async (label) => {
     let best = null;
     for (let i = 0; i <= lengthRetries; i++) {
-      const nudge = i === 0 || !best ? '' : lengthNudge(best.words, band);
-      if (i > 0) onProgress(`${label}: adjusting length, attempt ${i + 1}`);
+      const nudge = best ? correction(best, band) : '';
+      if (i > 0) onProgress(`${label}, try ${i + 1}`);
       const out = await onePass(nudge);
-      const words = countWords(out);
-      const cand = { text: out, words, inBand: words >= band.min && words <= band.max };
-      if (cand.inBand) return cand;
-      if (!best || Math.abs(words - band.target) < Math.abs(best.words - band.target)) {
-        best = cand;
-      }
+      const cand = { text: out, ...judge(text, out, band, strength) };
+      if (!best || cand.penalty < best.penalty) best = cand;
+      if (!best.penalty) break;
     }
-    return best ?? { text: '', words: 0, inBand: false };
+    return best;
   };
 
   const scored = [];
   for (let i = 0; i < candidates; i++) {
-    const label = `candidate ${i + 1} of ${candidates}`;
+    const label = candidates > 1 ? `attempt ${i + 1} of ${candidates}` : 'writing';
     onProgress(label);
     const cand = await attempt(label);
     const { score, notes } = scoreCandidate(text, cand.text);
-    // An in-band candidate always beats an out-of-band one, however diverged.
+    // A candidate with fewer faults always beats a more diverged one.
     scored.push({
       text: cand.text,
       words: cand.words,
       inBand: cand.inBand,
-      score: score + (cand.inBand ? 1 : 0),
+      usable: cand.usable,
+      score: score - cand.penalty,
       divergence: divergence(text, cand.text),
       notes,
     });
@@ -553,6 +693,7 @@ async function rewriteChunk(text, opts) {
     text: winner.text,
     words: winner.words,
     inBand: winner.inBand,
+    usable: winner.usable,
     candidates: scored,
     prompt,
     band,
@@ -604,18 +745,34 @@ export async function rewrite(text, opts) {
     );
   }
 
-  let best = results.map((r) => r.text).join(SECTION_JOIN);
+  // Broken output is never passed off as a rewrite. In a long text the other
+  // sections are still worth having, so a failed one keeps its original words.
+  const failed = results.filter((r) => !r.usable).length;
+  if (failed === results.length) {
+    throw new RewriteError(
+      'The model’s reply wasn’t a usable rewrite, so nothing was changed. ' +
+        'Try again, or choose a larger model.', { field: 'model' });
+  }
+
+  let best = results.map((r, i) => (r.usable ? r.text : pieces[i])).join(SECTION_JOIN);
   let layerAReport = null;
   const notes = [];
+  if (failed) {
+    notes.push(
+      `${failed} of ${pieces.length} sections came back unusable and ` +
+        `${failed === 1 ? 'was' : 'were'} left in the original wording.`,
+    );
+  }
 
   if (layerAAfter) {
     const cleaned = layerAClean(best);
     best = cleaned.text;
     layerAReport = cleaned;
-    if (cleaned.totalRemoved || cleaned.totalReplaced) {
+    const found = cleaned.totalRemoved + cleaned.totalReplaced;
+    if (found) {
       notes.push(
-        `The model's output had ${cleaned.totalRemoved + cleaned.totalReplaced} invisible or unusual ` +
-          `character(s). They were removed or replaced.`,
+        `The model’s output had ${found} invisible or unusual ` +
+          `${found === 1 ? 'character. It was' : 'characters. They were'} removed or replaced.`,
       );
     }
   }
@@ -676,6 +833,7 @@ export async function rewrite(text, opts) {
     tolerance,
     sections: pieces.length,
     divergence: finalDivergence,
+    figures: figureChanges(text, best),
     candidates: results[0]?.candidates ?? [],
     prompt: results[0]?.prompt ?? '',
     layerAAfter: layerAReport,

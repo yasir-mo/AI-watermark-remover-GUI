@@ -42,6 +42,16 @@
 <meta name="referrer" content="no-referrer">
 
 <link rel="stylesheet" href="./styles.css">
+<link rel="preload" href="./fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="./fonts/literata-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="./src/app.js">
+<link rel="modulepreload" href="./src/layer-a.js">
+<link rel="modulepreload" href="./src/tables.js">
+<link rel="modulepreload" href="./src/providers.js">
+<link rel="modulepreload" href="./src/rewrite.js">
+<link rel="modulepreload" href="./src/examples.js">
+<link rel="modulepreload" href="./src/keystore.js">
+<link rel="modulepreload" href="./src/local-model.js">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='white'/><path d='M25 9C20 4 8 5 6 15s9 14 16 10 7-14-1-18' fill='none' stroke='%23c22f1f' stroke-width='3.4' stroke-linecap='round'/></svg>">
 </head>
 <body>
@@ -84,7 +94,116 @@
       <p class="sheet-foot" id="src-tally">Nothing to check yet.</p>
     </section>
 
-    <section class="sheet" aria-labelledby="h-out">
+    <!-- Between the sheets in the source, so on a phone the button sits right
+         under the text it acts on. Wider screens place it below both. -->
+    <div class="run">
+      <div class="actions">
+        <button class="btn btn-primary" id="run" type="button">Clean and rewrite</button>
+        <button class="btn" id="rw-cancel" type="button" hidden>Cancel</button>
+        <button class="btn setup" id="setup-toggle" type="button" aria-expanded="false" aria-controls="setup">
+          <span id="setup-summary">Rewrite settings</span>
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <p class="honest"><strong>Statistical watermarks can’t be detected from the text alone.</strong>
+          Rewriting changes the word choices that carry them, but can’t prove they’re gone.</p>
+      </div>
+      <p class="notice" id="run-note" role="alert" hidden></p>
+
+      <div class="setup-panel" id="setup" hidden>
+        <fieldset class="modes">
+          <legend>How should the rewrite run?</legend>
+          <label class="mode"><input type="radio" name="rwmode" value="key" checked>
+            <span><strong>With my API key</strong> Better results. Some providers are free.</span></label>
+          <label class="mode"><input type="radio" name="rwmode" value="local">
+            <span><strong>In my browser</strong> No key needed. Large download, weaker results.</span></label>
+          <label class="mode"><input type="radio" name="rwmode" value="none">
+            <span><strong>Don’t rewrite</strong> Only remove hidden characters.</span></label>
+        </fieldset>
+
+        <div id="cfg-key">
+          <div class="fields">
+            <label class="field">
+              <span>Provider</span>
+              <select id="rw-provider"></select>
+              <small id="provider-note"></small>
+            </label>
+            <div class="field">
+              <label for="rw-model">Model</label>
+              <select id="rw-model"></select>
+              <input type="text" id="rw-model-custom" spellcheck="false" autocomplete="off" aria-label="Model id" placeholder="Model id" hidden>
+              <small id="model-note"></small>
+            </div>
+            <label class="field" id="endpoint-field" hidden>
+              <span>Endpoint URL</span>
+              <input type="text" id="rw-endpoint" spellcheck="false" placeholder="https://host/v1/chat/completions">
+            </label>
+            <div class="field">
+              <label for="rw-key">API key <em id="key-state"></em></label>
+              <span class="key-row">
+                <input type="password" id="rw-key" autocomplete="off" spellcheck="false" placeholder="Paste your key">
+                <button class="btn btn-small" id="key-show" type="button">Show</button>
+                <button class="btn btn-small" id="key-clear" type="button">Forget</button>
+              </span>
+              <small id="key-note"></small>
+              <small id="get-key-line"></small>
+            </div>
+          </div>
+          <label class="check"><input type="checkbox" id="key-remember">
+            <span><strong>Remember the key on this device</strong> Anyone using this browser profile could read it. Otherwise it’s dropped when the tab closes.</span></label>
+          <p class="small">Your text and key go directly to the provider. This site has no server.</p>
+        </div>
+
+        <div id="cfg-local" hidden>
+          <p class="notice" id="webgpu-warn" hidden></p>
+          <div class="fields">
+            <label class="field">
+              <span>Model</span>
+              <select id="local-model"></select>
+              <small>Your browser keeps it for next time.</small>
+            </label>
+            <div class="field">
+              <span>Download</span>
+              <div class="progress"><div class="progress-fill" id="local-progress"></div></div>
+              <small id="local-status">Downloads the first time you use it.</small>
+            </div>
+          </div>
+          <p class="small">These are small models. A larger one through an API key rewrites much better.</p>
+        </div>
+
+        <div id="cfg-shared">
+          <div class="fields">
+            <label class="field">
+              <span>Style</span>
+              <select id="rw-strength"></select>
+              <small id="strength-note"></small>
+            </label>
+            <label class="field">
+              <span>Temperature <output id="rw-temp-val">0.9</output></span>
+              <input type="range" id="rw-temp" min="0" max="2" step="0.1" value="0.9">
+              <small>Higher values change the wording more.</small>
+            </label>
+            <label class="field">
+              <span>Attempts <output id="rw-cand-val">1</output></span>
+              <input type="range" id="rw-cand" min="1" max="5" step="1" value="1">
+              <small>Keeps the best one. Each takes at least one request.</small>
+            </label>
+          </div>
+          <button class="link" id="rw-preview" type="button">Show the exact prompt</button>
+        </div>
+
+        <fieldset class="strip-opts">
+          <legend>Hidden characters</legend>
+          <label class="check"><input type="checkbox" id="opt-aggressive">
+            <span><strong>Replace look-alike letters</strong> Swaps Cyrillic, Greek and fullwidth look-alikes for plain ones. Damages text that is really Cyrillic or Greek.</span></label>
+          <label class="check"><input type="checkbox" id="opt-glue">
+            <span><strong>Remove joiners too</strong> Breaks some emoji, and Persian, Devanagari and Khmer text.</span></label>
+          <label class="check"><input type="checkbox" id="opt-nfkc">
+            <span><strong>Normalize with NFKC</strong> Converts compatibility characters, such as ligatures, to their plain forms.</span></label>
+        </fieldset>
+      </div>
+    </div>
+
+    <section class="sheet" id="out-sheet" aria-labelledby="h-out">
       <div class="sheet-head">
         <h2 id="h-out">New text</h2>
         <span class="meta" id="out-count"></span>
@@ -98,111 +217,6 @@
         placeholder="Your new text appears here."></textarea>
       <p class="sheet-foot" id="out-tally" role="status">Waiting for your text.</p>
     </section>
-  </div>
-
-  <div class="actions">
-    <button class="btn btn-primary" id="run" type="button">Clean and rewrite</button>
-    <button class="btn" id="rw-cancel" type="button" hidden>Cancel</button>
-    <button class="btn setup" id="setup-toggle" type="button" aria-expanded="false" aria-controls="setup">
-      <span id="setup-summary">Rewrite settings</span>
-      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    </button>
-    <p class="honest"><strong>Statistical watermarks can’t be detected from the text alone.</strong>
-      Rewriting changes the word choices that carry them, but can’t prove they’re gone.</p>
-  </div>
-  <p class="notice" id="run-note" role="alert" hidden></p>
-
-  <div class="setup-panel" id="setup" hidden>
-    <fieldset class="modes">
-      <legend>How should the rewrite run?</legend>
-      <label class="mode"><input type="radio" name="rwmode" value="key" checked>
-        <span><strong>With my API key</strong> Better results. Some providers are free.</span></label>
-      <label class="mode"><input type="radio" name="rwmode" value="local">
-        <span><strong>In my browser</strong> No key needed. Large download, weaker results.</span></label>
-      <label class="mode"><input type="radio" name="rwmode" value="none">
-        <span><strong>Don’t rewrite</strong> Only remove hidden characters.</span></label>
-    </fieldset>
-
-    <div id="cfg-key">
-      <div class="fields">
-        <label class="field">
-          <span>Provider</span>
-          <select id="rw-provider"></select>
-          <small id="provider-note"></small>
-        </label>
-        <label class="field">
-          <span>Model</span>
-          <input type="text" id="rw-model" spellcheck="false" list="model-list">
-          <datalist id="model-list"></datalist>
-          <small id="model-note"></small>
-        </label>
-        <label class="field" id="endpoint-field" hidden>
-          <span>Endpoint URL</span>
-          <input type="text" id="rw-endpoint" spellcheck="false" placeholder="https://host/v1/chat/completions">
-        </label>
-        <div class="field">
-          <label for="rw-key">API key <em id="key-state"></em></label>
-          <span class="key-row">
-            <input type="password" id="rw-key" autocomplete="off" spellcheck="false" placeholder="Paste your key">
-            <button class="btn btn-small" id="key-show" type="button">Show</button>
-            <button class="btn btn-small" id="key-clear" type="button">Forget</button>
-          </span>
-          <small id="key-note"></small>
-          <small id="get-key-line"></small>
-        </div>
-      </div>
-      <label class="check"><input type="checkbox" id="key-remember">
-        <span><strong>Remember the key on this device</strong> Anyone using this browser profile could read it. Otherwise it’s dropped when the tab closes.</span></label>
-      <p class="small">Your text and key go directly to the provider. This site has no server.</p>
-    </div>
-
-    <div id="cfg-local" hidden>
-      <p class="notice" id="webgpu-warn" hidden></p>
-      <div class="fields">
-        <label class="field">
-          <span>Model</span>
-          <select id="local-model"></select>
-          <small>Downloaded once, then cached by your browser.</small>
-        </label>
-        <div class="field">
-          <span>Download</span>
-          <div class="progress"><div class="progress-fill" id="local-progress"></div></div>
-          <small id="local-status">Not loaded.</small>
-        </div>
-      </div>
-      <p class="small">These are small models. A larger one through an API key rewrites much better.</p>
-    </div>
-
-    <div id="cfg-shared">
-      <div class="fields">
-        <label class="field">
-          <span>Style</span>
-          <select id="rw-strength"></select>
-          <small id="strength-note"></small>
-        </label>
-        <label class="field">
-          <span>Temperature <output id="rw-temp-val">0.9</output></span>
-          <input type="range" id="rw-temp" min="0" max="2" step="0.1" value="0.9">
-          <small>Higher values change the wording more.</small>
-        </label>
-        <label class="field">
-          <span>Attempts <output id="rw-cand-val">1</output></span>
-          <input type="range" id="rw-cand" min="1" max="5" step="1" value="1">
-          <small>Keeps the one that changed most. Each uses at least one API call.</small>
-        </label>
-      </div>
-      <button class="link" id="rw-preview" type="button">Show the exact prompt</button>
-    </div>
-
-    <fieldset class="strip-opts">
-      <legend>Hidden characters</legend>
-      <label class="check"><input type="checkbox" id="opt-aggressive">
-        <span><strong>Replace look-alike letters</strong> Swaps Cyrillic, Greek and fullwidth look-alikes for plain ones. Damages text that is really Cyrillic or Greek.</span></label>
-      <label class="check"><input type="checkbox" id="opt-glue">
-        <span><strong>Remove joiners too</strong> Breaks some emoji, and Persian, Devanagari and Khmer text.</span></label>
-      <label class="check"><input type="checkbox" id="opt-nfkc">
-        <span><strong>Normalize with NFKC</strong> Converts compatibility characters, such as ligatures, to their plain forms.</span></label>
-    </fieldset>
   </div>
 
   <div id="rw-result" class="block" hidden>
@@ -272,7 +286,9 @@
       <li>A rewrite can’t prove that a watermark is gone, and it doesn’t make
         text undetectable. It works less well on paragraph-level schemes such
         as SemStamp and PostMark.</li>
-      <li>Rewriting can lower the quality of the text.</li>
+      <li>Rewriting can lower the quality of the text or change a fact. This
+        page warns you about numbers that changed, but can’t check names or
+        meaning, so read the new text before you use it.</li>
       <li>Use a model from a different company than the one that wrote the
         text. The same company’s model may add the same watermark again.</li>
       <li>This page only handles text. For files, images and PDFs, use the
@@ -287,7 +303,7 @@
     </p>
 
     <h2>Providers</h2>
-    <p>Some providers block requests from web pages. Those work in the local app.</p>
+    <p>A provider that blocks requests from web pages still works in the local app.</p>
     <div class="table-wrap">
       <table class="data" id="provider-table">
         <thead><tr><th>Provider</th><th>From this page</th><th>Notes</th></tr></thead>

@@ -14,6 +14,11 @@ const SAMPLE =
   'The committee released its findings on 14 March 2023. ' +
   'Revenue grew 12% to $4.2 million. Dr. Alice Chen led the review.';
 
+// What a working model sends back: new wording, same length, same figures.
+const REWRITTEN =
+  'On 14 March 2023 the panel published what it had found. ' +
+  'Income rose 12%, reaching $4.2 million. Dr. Alice Chen headed the inquiry.';
+
 /* ── prompts ─────────────────────────────────────────────────────────────── */
 
 test('every strength builds a prompt containing the text', () => {
@@ -130,7 +135,7 @@ test('picks the most diverged candidate', async () => {
 });
 
 test('Layer A runs over the model output', async () => {
-  const dirty = 'The panel​ published⁠ its findings.';
+  const dirty = REWRITTEN.replace('panel', 'panel\u200b').replace('published', 'published\u2060');
   const r = await rewrite(SAMPLE, {
     provider: stubProvider,
     localGenerate: async () => dirty,
@@ -142,7 +147,7 @@ test('Layer A runs over the model output', async () => {
 });
 
 test('Layer A pass can be disabled', async () => {
-  const dirty = 'The panel​ published.';
+  const dirty = REWRITTEN.replace('panel', 'panel\u200b');
   const r = await rewrite(SAMPLE, {
     provider: stubProvider, layerAAfter: false,
     localGenerate: async () => dirty,
@@ -152,7 +157,7 @@ test('Layer A pass can be disabled', async () => {
 
 test('always warns about cross-vendor rewriting', async () => {
   const r = await rewrite(SAMPLE, {
-    provider: stubProvider, localGenerate: async () => 'Something quite different indeed.',
+    provider: stubProvider, localGenerate: async () => REWRITTEN,
   });
   assert.ok(r.notes.some((n) => n.includes('different vendor')));
 });
@@ -169,7 +174,7 @@ test('two-step strengths make two calls', async () => {
     let calls = 0;
     await rewrite(SAMPLE, {
       provider: stubProvider, strength, lengthRetries: 0,
-      localGenerate: async () => { calls++; return 'intermediate output text'; },
+      localGenerate: async () => { calls++; return REWRITTEN; },
     });
     assert.equal(calls, 2, `${strength} should make two calls`);
   }
@@ -212,15 +217,13 @@ test('registry entries are well formed', () => {
   }
 });
 
-test('the CORS split matches what was measured', () => {
+test('the CORS split matches what was measured on 2027-01-01', () => {
   const direct = browserProviders().map((p) => p.id);
   const blocked = blockedProviders().map((p) => p.id);
-  for (const id of ['openrouter', 'google', 'mistral', 'deepseek', 'huggingface']) {
+  for (const id of ['openrouter', 'groq', 'google', 'mistral', 'huggingface', 'deepseek', 'together']) {
     assert.ok(direct.includes(id), `${id} should be browser-direct`);
   }
-  for (const id of ['groq', 'cerebras', 'together']) {
-    assert.ok(blocked.includes(id), `${id} should be marked CORS-blocked`);
-  }
+  assert.deepEqual(blocked, ['cerebras']);
 });
 
 test('OpenRouter free filter keeps only free models', () => {
@@ -387,7 +390,7 @@ test('code strength keeps its quotes', () => {
 });
 
 test('the pipeline tidies and length-limits what a model returns', async () => {
-  const source = 'The committee met on Tuesday and approved the budget. '.repeat(6);
+  const source = 'The committee met on Tuesday and approved the annual budget without changes.';
   let sawMaxTokens = null;
   const r = await rewrite(source, {
     provider: stubProvider,
@@ -446,7 +449,7 @@ test('a model that overruns is asked again with a correction', async () => {
       call++;
       // First attempt runs far too long; the retry behaves.
       return call === 1
-        ? 'padding words here '.repeat(120)
+        ? `${REWRITTEN} `.repeat(20)
         : source.replace(/committee/g, 'panel');
     },
   });
@@ -460,10 +463,11 @@ test('the result reports the achieved length honestly', async () => {
   const source = SENTENCE.repeat(4);
   const r = await rewrite(source, {
     provider: stubProvider, layerAAfter: false, lengthRetries: 0,
-    localGenerate: async () => 'far too short',
+    localGenerate: async () =>
+      'A panel went over the quarterly numbers, then signed them off without any debate. They were passed.',
   });
   assert.equal(r.withinTolerance, false);
-  assert.ok(r.lengthRatio < 0.5);
+  assert.ok(r.lengthRatio < 0.6);
   assert.ok(r.notes.some((n) => n.includes('outside the')),
     'must say the target was missed: ' + r.notes.join(' | '));
 });
@@ -515,7 +519,203 @@ test('two-step strengths are not chunked', async () => {
   const source = SENTENCE.repeat(400);
   const r = await rewrite(source, {
     provider: stubProvider, strength: 'structural', layerAAfter: false, lengthRetries: 0,
-    localGenerate: async () => 'outline based rewrite',
+    localGenerate: async (p) => p.slice(p.lastIndexOf(':\n') + 2).trim(),
   });
   assert.equal(r.sections, 1, 'structural must see the whole passage');
+});
+
+/* ── output that must never be reported as a rewrite ─────────────────────── */
+
+import { figureChanges, isUsable } from '../src/rewrite.js';
+import { listModels, pickModel } from '../src/providers.js';
+
+const REPORT =
+  'The committee released its findings on 14 March 2023. Revenue grew 12% to ' +
+  '$4.2 million, driven primarily by strong performance in the enterprise ' +
+  'segment. Customer retention improved over the same period.';
+
+// Both of these are real replies, recorded from the live site on 2027-01-01.
+// The page called each one "Cleaned and rewritten".
+const SYMBOLS = '() / 5) 5() in ' + '()'.repeat(90);
+const LOOP = 'To cover content words, no preamble, ' +
+  'any mention of, any mention of, anything mention of, '.repeat(14);
+
+test('broken model output is not usable', () => {
+  for (const bad of ['', '   ', SYMBOLS, LOOP, 'Revenue grew.']) {
+    assert.equal(isUsable(REPORT, bad), false, JSON.stringify(bad.slice(0, 40)));
+  }
+});
+
+test('real rewrites are usable, in any script and for code', () => {
+  for (const ex of EXAMPLES) assert.ok(isUsable(ex.before, ex.after), ex.id);
+  assert.ok(isUsable(SAMPLE, REWRITTEN));
+  assert.ok(isUsable('Hi there.', 'Hello.'));
+  const hindi = 'समिति ने मंगलवार को बजट को मंज़ूरी दी और रिपोर्ट जारी की';
+  assert.ok(isUsable(hindi, 'मंगलवार को समिति ने रिपोर्ट जारी करते हुए बजट को मंज़ूरी दी'));
+});
+
+test('unusable output throws instead of replacing the text', async () => {
+  for (const bad of [SYMBOLS, LOOP, '<think>Let me see, the user wants']) {
+    await assert.rejects(
+      rewrite(REPORT, { provider: null, localGenerate: async () => bad }),
+      (e) => e instanceof RewriteError && /nothing was changed/.test(e.message),
+    );
+  }
+});
+
+test('one broken section keeps its original wording', async () => {
+  const para = (n) => `Section ${n} covers the annual budget, which the committee approved on ` +
+    'Tuesday after a long debate about staffing and travel costs. ';
+  const source = `${para(1).repeat(8)}\n\n${para(2).repeat(8)}`;
+  const r = await rewrite(source, {
+    provider: stubProvider, chunkChars: 1200, lengthRetries: 0, layerAAfter: false,
+    localGenerate: async (p) => {
+      const body = p.slice(p.lastIndexOf('TEXT:') + 5).trim();
+      return body.includes('Section 2') ? SYMBOLS : body.replace(/committee/g, 'panel');
+    },
+  });
+  assert.ok(r.text.includes('the panel approved') && r.text.includes('Section 2 covers'));
+  assert.ok(!r.text.includes('()()'));
+  assert.ok(r.notes.some((n) => /left in the original wording/.test(n)), r.notes.join(' | '));
+});
+
+test('changed figures are found', () => {
+  assert.deepEqual(
+    figureChanges(REPORT, 'On March 14, growth hit 18%, a profit of $600k.'),
+    { missing: ['2023', '12', '4.2'], added: ['18', '600'] },
+  );
+  assert.deepEqual(figureChanges('It cost 1,200 in 2023.', 'In 2023 it cost 1200.'),
+    { missing: [], added: [] });
+});
+
+test('a changed figure is retried, then reported', async () => {
+  const wrong = REWRITTEN.replace('12%', '18%');
+  const seen = [];
+  const fixed = await rewrite(SAMPLE, {
+    provider: stubProvider,
+    localGenerate: async (p) => { seen.push(p); return seen.length === 1 ? wrong : REWRITTEN; },
+  });
+  assert.equal(seen.length, 2);
+  assert.match(seen[1], /changed the figures.*12.*Do not include: 18/s);
+  assert.deepEqual(fixed.figures, { missing: [], added: [] });
+
+  const stuck = await rewrite(SAMPLE, { provider: stubProvider, localGenerate: async () => wrong });
+  assert.deepEqual(stuck.figures, { missing: ['12'], added: ['18'] });
+});
+
+test('a model that hands the text back is asked again', async () => {
+  let calls = 0;
+  const r = await rewrite(SAMPLE, {
+    provider: stubProvider,
+    localGenerate: async () => (calls++ ? REWRITTEN : SAMPLE),
+  });
+  assert.equal(calls, 2);
+  assert.equal(r.text, REWRITTEN);
+});
+
+test('thinking is removed from the answer', () => {
+  assert.equal(tidyModelOutput('<think>\nhmm, 12%\n</think>\n\nThe answer.'), 'The answer.');
+  assert.equal(tidyModelOutput('<think>never finished'), '');
+});
+
+/* ── talking to providers ────────────────────────────────────────────────── */
+
+const reply = (status, body, headers = {}) => new Response(
+  typeof body === 'string' ? body : JSON.stringify(body), { status, headers });
+const answer = (content, finish_reason = 'stop') =>
+  reply(200, { choices: [{ message: { content }, finish_reason }] });
+
+/** Run `fn` with fetch answering from `replies`; returns the requests made. */
+async function withFetch(replies, fn) {
+  const real = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, init = {}) => {
+    sent.push({ url, ...init, json: init.body ? JSON.parse(init.body) : null });
+    return replies[Math.min(sent.length, replies.length) - 1]();
+  };
+  try { await fn(); } finally { globalThis.fetch = real; }
+  return sent;
+}
+
+test('a busy provider is waited for', async () => {
+  const sent = await withFetch(
+    [() => reply(429, '{"error":{"message":"slow down"}}', { 'retry-after': '0' }), () => answer(REWRITTEN)],
+    async () => {
+      const r = await rewrite(SAMPLE, { provider: stubProvider, key: 'k', model: 'm' });
+      assert.equal(r.text, REWRITTEN);
+    });
+  assert.equal(sent.length, 2);
+});
+
+test('a daily limit is reported at once', async () => {
+  const sent = await withFetch(
+    [() => reply(429, '{"error":{"message":"free-models-per-day limit reached"}}', { 'retry-after': '0' })],
+    () => assert.rejects(rewrite(SAMPLE, { provider: stubProvider, key: 'k', model: 'm' }),
+      /Rate limited by Stub.*per-day/));
+  assert.equal(sent.length, 1);
+});
+
+test('errors say which setting to fix', async () => {
+  const cases = [
+    [() => reply(401, '{"error":{"message":"bad"}}'), 'key'],
+    [() => reply(400, '[{"error":{"message":"Please pass a valid API key"}}]'), 'key'], // Google
+    [() => reply(404, '{"error":{"message":"No endpoints found"}}'), 'model'],
+    [() => reply(400, '{"error":{"message":"The model x has been decommissioned"}}'), 'model'],
+    [() => answer('', 'length'), 'model'],
+    [() => answer(null), 'model'],
+    [() => reply(500, 'oops'), null],
+  ];
+  for (const [res, field] of cases) {
+    await withFetch([res], () => assert.rejects(
+      rewrite(SAMPLE, { provider: stubProvider, key: 'k', model: 'x' }),
+      (e) => e instanceof RewriteError && e.field === field && !/\[object/.test(e.message)));
+  }
+});
+
+test('the output limit leaves room for thinking, and thinking is turned down', async () => {
+  const ask = async (id, model, modelInfo) => (await withFetch([() => answer(REWRITTEN)], () =>
+    rewrite(SAMPLE, { provider: byId(id), key: 'k', model, modelInfo })))[0].json;
+
+  assert.ok((await ask('google', 'gemini-flash-latest')).max_tokens >= 4000);
+  // Groq counts the limit against 8,000 tokens a minute.
+  const groq = await ask('groq', 'qwen/qwen3.8-27b');
+  assert.ok(groq.max_tokens < 4000);
+  assert.equal(groq.reasoning_effort, 'none');
+  assert.deepEqual((await ask('deepseek', 'deepseek-flash')).thinking, { type: 'disabled' });
+  assert.deepEqual((await ask('openrouter', 'a', { reasoning: { mandatory: false } })).reasoning,
+    { enabled: false });
+  assert.equal((await ask('openrouter', 'a', { reasoning: { mandatory: true } })).reasoning, undefined);
+  assert.equal((await ask('openrouter', 'a', null)).reasoning, undefined);
+});
+
+test('every default is also in the built-in list', () => {
+  for (const p of browserProviders()) {
+    if (p.editableEndpoint) continue;
+    assert.equal(p.fallbackModels[0], p.defaultModel, p.id);
+  }
+});
+
+test('the live list replaces a retired default', async () => {
+  const or = byId('openrouter');
+  await withFetch([() => reply(200, { data: [
+    { id: 'google/gemma-4-31b-it:free', name: 'Gemma 4 31B (free)' },
+    { id: 'a/music:free', architecture: { output_modalities: ['audio', 'text'] } },
+    { id: '~a/latest:free' },
+  ] })], async () => {
+    const { live, models } = await listModels(or, '');
+    assert.equal(live, true);
+    assert.deepEqual(models.map((m) => [m.id, m.label]),
+      [['google/gemma-4-31b-it:free', 'Gemma 4 31B (free)']]);
+    assert.equal(pickModel(or, models), 'google/gemma-4-31b-it:free');
+    assert.equal(pickModel(or, models, 'retired/model:free'), 'google/gemma-4-31b-it:free');
+  });
+});
+
+test('the built-in list stands in when the live one fails', async () => {
+  const groq = byId('groq');
+  const sent = await withFetch([() => reply(500, 'x')], async () => {
+    assert.equal((await listModels(groq, '')).live, false); // needs a key, so no request
+    assert.equal((await listModels(groq, 'k')).live, false);
+  });
+  assert.equal(sent.length, 1);
 });
