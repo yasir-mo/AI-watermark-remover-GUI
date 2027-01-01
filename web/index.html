@@ -3,19 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ScrubAI: strip AI watermarks from text</title>
-<meta name="description" content="Remove invisible Unicode watermarks and displace statistical token-sampling watermarks. Runs entirely in your browser.">
+<title>ScrubAI: remove AI watermarks from text</title>
+<meta name="description" content="Find and remove hidden Unicode characters in text, then rewrite it with a second model to disrupt statistical watermarks. Runs in your browser.">
 
 <!-- Metadata for link previews when the page is shared. -->
 <link rel="canonical" href="https://yasir-mo.github.io/AI-watermark-remover-GUI/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ScrubAI">
-<meta property="og:title" content="ScrubAI: strip AI watermarks from text">
-<meta property="og:description" content="Find and remove invisible Unicode characters hidden in text, then rewrite through a second model to displace statistical watermarks. No account, no upload, and no server. It runs in your browser.">
+<meta property="og:title" content="ScrubAI: remove AI watermarks from text">
+<meta property="og:description" content="Find and remove hidden Unicode characters in text, then rewrite it with a second model to disrupt statistical watermarks. Runs in your browser.">
 <meta property="og:url" content="https://yasir-mo.github.io/AI-watermark-remover-GUI/">
 <meta name="twitter:card" content="summary">
-<meta name="twitter:title" content="ScrubAI: strip AI watermarks from text">
-<meta name="twitter:description" content="Invisible Unicode watermarks, revealed and removed in your browser. Bring your own key for the rewrite layer, or use it with no key at all.">
+<meta name="twitter:title" content="ScrubAI: remove AI watermarks from text">
+<meta name="twitter:description" content="Find and remove hidden Unicode characters in text, then rewrite it with a second model to disrupt statistical watermarks. Runs in your browser.">
 
 <!-- No server, and the page handles API keys, so script injection is the only
      realistic way a key leaks. Lock the origins down. 'wasm-unsafe-eval' and
@@ -42,374 +42,258 @@
 <meta name="referrer" content="no-referrer">
 
 <link rel="stylesheet" href="./styles.css">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>◍</text></svg>">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='white'/><path d='M25 9C20 4 8 5 6 15s9 14 16 10 7-14-1-18' fill='none' stroke='%23c22f1f' stroke-width='3.4' stroke-linecap='round'/></svg>">
 </head>
 <body>
 
-<div class="topbar">
-<header class="masthead">
-  <div class="brand">
-    <span class="brand-mark" aria-hidden="true">U+</span>
-    <h1>ScrubAI</h1>
-    <span class="version" id="version">Layer A + B</span>
-  </div>
-  <div class="masthead-right">
-    <span class="lamp on" title="Nothing you type is sent to this site's server, because it does not have one.">
-      runs in your browser
-    </span>
-    <a class="mini" id="repo-link" href="https://github.com/yasir-mo/AI-watermark-remover-GUI" target="_blank" rel="noopener">Source</a>
-  </div>
+<header class="topbar">
+  <p class="brand">Scrub<span>AI</span></p>
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" class="tab is-active" id="t-clean" data-tab="clean" aria-controls="tab-clean" aria-selected="true">Clean</button>
+    <button role="tab" class="tab" id="t-examples" data-tab="examples" aria-controls="tab-examples" aria-selected="false" tabindex="-1">Examples</button>
+    <button role="tab" class="tab" id="t-about" data-tab="about" aria-controls="tab-about" aria-selected="false" tabindex="-1">How it works</button>
+  </nav>
+  <p class="local">Runs in your browser</p>
+  <a class="source" id="repo-link" href="https://github.com/yasir-mo/AI-watermark-remover-GUI" target="_blank" rel="noopener">Source code</a>
 </header>
-
-<nav class="tabs" role="tablist">
-  <button role="tab" class="tab is-active" data-tab="strip" aria-selected="true">Strip</button>
-  <button role="tab" class="tab" data-tab="rewrite" aria-selected="false">Rewrite</button>
-  <button role="tab" class="tab" data-tab="examples" aria-selected="false">Examples</button>
-  <button role="tab" class="tab" data-tab="about" aria-selected="false">How it works</button>
-</nav>
-</div><!-- .topbar -->
 
 <main>
 
-<!-- ═══════════════════════════════════════════════════ STRIP (Layer A) ══ -->
-<section class="panel" id="tab-strip" role="tabpanel">
+<!-- ═══════════════════════════ CLEAN: Layer A, then Layer B, in one go ══ -->
+<section class="panel" id="tab-clean" role="tabpanel" aria-labelledby="t-clean">
 
-  <div class="hero">
-    <span class="eyebrow">Layer A · Invisible characters</span>
-    <h1 class="hero-title">See what's <span class="grad">hiding</span> in your text</h1>
-    <p class="lede">
-      Invisible characters embedded in text survive copy and paste but never show
-      up on screen. This finds them and takes them out, entirely on your machine,
-      with no key and no upload.
-    </p>
+  <div class="intro">
+    <h1>Remove AI watermarks from text</h1>
+    <p>Paste your text. Hidden characters are marked and removed, then a second model rewrites the wording.</p>
   </div>
 
-  <div class="split">
-    <div class="pane">
-      <div class="pane-head">
-        <h2>Source</h2>
-        <span class="pane-meta" id="src-count">0 characters</span>
-        <button class="mini" id="load-sample" type="button">Load a marked sample</button>
+  <div class="sheets">
+    <section class="sheet" aria-labelledby="h-src">
+      <div class="sheet-head">
+        <h2 id="h-src">Your text</h2>
+        <span class="meta" id="src-count">0 characters</span>
+        <button class="link" id="load-sample" type="button">Load a sample</button>
+        <div class="seg" role="group" aria-label="View your text as">
+          <button type="button" id="view-edit" aria-pressed="true">Edit</button>
+          <button type="button" id="view-proof" aria-pressed="false" disabled>Proof</button>
+        </div>
       </div>
-      <textarea id="src" spellcheck="false"
-        placeholder="Paste text here to see what is hiding in it."></textarea>
-    </div>
+      <textarea id="src" class="sheet-body" spellcheck="false" aria-labelledby="h-src"
+        placeholder="Paste your draft here."></textarea>
+      <div class="sheet-body proof" id="reveal" tabindex="0" role="region" aria-label="Your text with hidden characters marked" hidden></div>
+      <p class="sheet-foot" id="src-tally">Nothing to check yet.</p>
+    </section>
 
-    <div class="pane">
-      <div class="pane-head">
-        <h2>Cleaned</h2>
-        <span class="pane-meta" id="out-count">not cleaned yet</span>
-        <button class="mini" id="copy-out" type="button">Copy</button>
+    <section class="sheet" aria-labelledby="h-out">
+      <div class="sheet-head">
+        <h2 id="h-out">New text</h2>
+        <span class="meta" id="out-count"></span>
+        <div class="seg" id="out-views" role="group" aria-label="Show" hidden>
+          <button type="button" id="view-rewritten" aria-pressed="true">Rewritten</button>
+          <button type="button" id="view-cleaned" aria-pressed="false">Cleaned only</button>
+        </div>
+        <button class="btn btn-small" id="copy-out" type="button" disabled>Copy</button>
       </div>
-      <textarea id="out" spellcheck="false" readonly
-        placeholder="Clean the source to fill this pane."></textarea>
-    </div>
+      <textarea id="out" class="sheet-body" spellcheck="false" readonly aria-labelledby="h-out"
+        placeholder="Your new text appears here."></textarea>
+      <p class="sheet-foot" id="out-tally" role="status">Waiting for your text.</p>
+    </section>
   </div>
 
-  <div class="controls">
-    <button class="btn btn-primary" id="btn-clean" type="button">Clean</button>
-    <label class="check"><input type="checkbox" id="opt-aggressive"> Aggressive
-      <span class="hint" title="Also fold Cyrillic, Greek and fullwidth lookalikes to ASCII. This corrupts text that is genuinely Cyrillic or Greek.">?</span></label>
-    <label class="check"><input type="checkbox" id="opt-glue"> Strip emoji glue
-      <span class="hint" title="Removes joiners that emoji sequences and Persian, Devanagari and Khmer text depend on. This will break them.">?</span></label>
-    <label class="check"><input type="checkbox" id="opt-nfkc"> NFKC
-      <span class="hint" title="Apply Unicode NFKC normalization after cleaning.">?</span></label>
-    <span class="pane-meta" id="live-note">Updates as you type</span>
+  <div class="actions">
+    <button class="btn btn-primary" id="run" type="button">Clean and rewrite</button>
+    <button class="btn" id="rw-cancel" type="button" hidden>Cancel</button>
+    <button class="btn setup" id="setup-toggle" type="button" aria-expanded="false" aria-controls="setup">
+      <span id="setup-summary">Rewrite settings</span>
+      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <p class="honest"><strong>Statistical watermarks can’t be detected from the text alone.</strong>
+      Rewriting changes the word choices that carry them, but can’t prove they’re gone.</p>
+  </div>
+  <p class="notice" id="run-note" role="alert" hidden></p>
+
+  <div class="setup-panel" id="setup" hidden>
+    <fieldset class="modes">
+      <legend>How should the rewrite run?</legend>
+      <label class="mode"><input type="radio" name="rwmode" value="key" checked>
+        <span><strong>With my API key</strong> Better results. Some providers are free.</span></label>
+      <label class="mode"><input type="radio" name="rwmode" value="local">
+        <span><strong>In my browser</strong> No key needed. Large download, weaker results.</span></label>
+      <label class="mode"><input type="radio" name="rwmode" value="none">
+        <span><strong>Don’t rewrite</strong> Only remove hidden characters.</span></label>
+    </fieldset>
+
+    <div id="cfg-key">
+      <div class="fields">
+        <label class="field">
+          <span>Provider</span>
+          <select id="rw-provider"></select>
+          <small id="provider-note"></small>
+        </label>
+        <label class="field">
+          <span>Model</span>
+          <input type="text" id="rw-model" spellcheck="false" list="model-list">
+          <datalist id="model-list"></datalist>
+          <small id="model-note"></small>
+        </label>
+        <label class="field" id="endpoint-field" hidden>
+          <span>Endpoint URL</span>
+          <input type="text" id="rw-endpoint" spellcheck="false" placeholder="https://host/v1/chat/completions">
+        </label>
+        <div class="field">
+          <label for="rw-key">API key <em id="key-state"></em></label>
+          <span class="key-row">
+            <input type="password" id="rw-key" autocomplete="off" spellcheck="false" placeholder="Paste your key">
+            <button class="btn btn-small" id="key-show" type="button">Show</button>
+            <button class="btn btn-small" id="key-clear" type="button">Forget</button>
+          </span>
+          <small id="key-note"></small>
+          <small id="get-key-line"></small>
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" id="key-remember">
+        <span><strong>Remember the key on this device</strong> Anyone using this browser profile could read it. Otherwise it’s dropped when the tab closes.</span></label>
+      <p class="small">Your text and key go directly to the provider. This site has no server.</p>
+    </div>
+
+    <div id="cfg-local" hidden>
+      <p class="notice" id="webgpu-warn" hidden></p>
+      <div class="fields">
+        <label class="field">
+          <span>Model</span>
+          <select id="local-model"></select>
+          <small>Downloaded once, then cached by your browser.</small>
+        </label>
+        <div class="field">
+          <span>Download</span>
+          <div class="progress"><div class="progress-fill" id="local-progress"></div></div>
+          <small id="local-status">Not loaded.</small>
+        </div>
+      </div>
+      <p class="small">These are small models. A larger one through an API key rewrites much better.</p>
+    </div>
+
+    <div id="cfg-shared">
+      <div class="fields">
+        <label class="field">
+          <span>Style</span>
+          <select id="rw-strength"></select>
+          <small id="strength-note"></small>
+        </label>
+        <label class="field">
+          <span>Temperature <output id="rw-temp-val">0.9</output></span>
+          <input type="range" id="rw-temp" min="0" max="2" step="0.1" value="0.9">
+          <small>Higher values change the wording more.</small>
+        </label>
+        <label class="field">
+          <span>Attempts <output id="rw-cand-val">1</output></span>
+          <input type="range" id="rw-cand" min="1" max="5" step="1" value="1">
+          <small>Keeps the one that changed most. Each uses at least one API call.</small>
+        </label>
+      </div>
+      <button class="link" id="rw-preview" type="button">Show the exact prompt</button>
+    </div>
+
+    <fieldset class="strip-opts">
+      <legend>Hidden characters</legend>
+      <label class="check"><input type="checkbox" id="opt-aggressive">
+        <span><strong>Replace look-alike letters</strong> Swaps Cyrillic, Greek and fullwidth look-alikes for plain ones. Damages text that is really Cyrillic or Greek.</span></label>
+      <label class="check"><input type="checkbox" id="opt-glue">
+        <span><strong>Remove joiners too</strong> Breaks some emoji, and Persian, Devanagari and Khmer text.</span></label>
+      <label class="check"><input type="checkbox" id="opt-nfkc">
+        <span><strong>Normalize with NFKC</strong> Converts compatibility characters, such as ligatures, to their plain forms.</span></label>
+    </fieldset>
   </div>
 
-  <div id="sample-note" class="callout" hidden></div>
-
-  <div class="reveal-block" id="reveal-block" hidden>
-    <div class="section-head">
-      <h3>Reveal</h3>
-      <p>Every hidden character, materialized where it sits. Hover for details.</p>
-    </div>
-    <div class="ruler" id="ruler" aria-hidden="true"></div>
-    <div class="reveal" id="reveal"></div>
+  <div id="rw-result" class="block" hidden>
+    <h2>About this rewrite</h2>
+    <p id="rw-stats"></p>
+    <ul class="notes" id="rw-notes"></ul>
   </div>
 
-  <div class="findings-block" id="findings-block" hidden>
-    <div class="section-head">
-      <h3>Findings</h3>
-      <p id="findings-summary"></p>
-    </div>
-    <div class="table-wrap">
-      <table class="data" id="findings">
+  <div id="findings-block" class="block" hidden>
+    <h2>Marks in your text</h2>
+    <p id="findings-summary"></p>
+    <div class="table-wrap" id="findings-wrap">
+      <table id="findings">
         <thead><tr>
-          <th>Codepoint</th><th>Name</th><th>Kind</th>
-          <th class="num">Count</th><th class="num">Kept</th><th>Offsets</th>
+          <th scope="col">Mark</th><th scope="col">What it is</th>
+          <th scope="col" class="num">Found</th><th scope="col" class="num">Kept</th><th scope="col">Position</th>
         </tr></thead>
         <tbody></tbody>
       </table>
     </div>
-    <p class="footnote" id="kept-note" hidden></p>
-  </div>
-</section>
-
-<!-- ═════════════════════════════════════════════════ REWRITE (Layer B) ══ -->
-<section class="panel" id="tab-rewrite" role="tabpanel" hidden>
-
-  <p class="lede">
-    Some models bias their own token sampling with a secret key, so the
-    watermark is the word choices, so there is nothing to delete. A second model
-    rewrites the prose from its own distribution, and the original pattern does
-    not carry over.
-  </p>
-
-  <div class="mode-picker" role="radiogroup" aria-label="Rewrite mode">
-    <label class="mode">
-      <input type="radio" name="rwmode" value="examples" checked>
-      <span class="mode-title">See examples</span>
-      <span class="mode-sub">No key, instant. Worked before/after pairs.</span>
-    </label>
-    <label class="mode">
-      <input type="radio" name="rwmode" value="key">
-      <span class="mode-title">Use my API key</span>
-      <span class="mode-sub">Best quality. Free tiers available. Key stays in this tab.</span>
-    </label>
-    <label class="mode">
-      <input type="radio" name="rwmode" value="local">
-      <span class="mode-title">Run a model in my browser</span>
-      <span class="mode-sub">No key at all. Large download, weaker output.</span>
-    </label>
+    <p class="small" id="kept-note" hidden></p>
   </div>
 
-  <!-- BYOK config -->
-  <div id="cfg-key" hidden>
-    <div class="privacy">
-      <strong>Your key goes straight from this page to the provider.</strong>
-      This site has no server, so there is nowhere else for it to go. Open your
-      browser's network tab and you will see exactly one request, to the
-      provider's own domain. The key is kept for this tab only unless you tick
-      “remember”.
-    </div>
-
-    <div class="grid2">
-      <label class="field">
-        <span>Provider</span>
-        <select id="rw-provider"></select>
-        <em class="field-note" id="provider-note"></em>
-      </label>
-
-      <label class="field">
-        <span>Model</span>
-        <input type="text" id="rw-model" spellcheck="false" list="model-list">
-        <datalist id="model-list"></datalist>
-        <em class="field-note" id="model-note"></em>
-      </label>
-    </div>
-
-    <label class="field" id="endpoint-field" hidden>
-      <span>Endpoint URL</span>
-      <input type="text" id="rw-endpoint" spellcheck="false"
-             placeholder="https://host/v1/chat/completions">
-    </label>
-
-    <label class="field">
-      <span>API key <em id="key-state"></em></span>
-      <span class="key-row">
-        <input type="password" id="rw-key" autocomplete="off" spellcheck="false"
-               placeholder="paste your key">
-        <button class="mini" id="key-show" type="button">Show</button>
-        <button class="mini" id="key-clear" type="button">Forget</button>
-      </span>
-      <em class="field-note" id="key-note"></em>
-    </label>
-
-    <label class="check">
-      <input type="checkbox" id="key-remember"> Remember on this device
-      <span class="hint" title="Stores the key in localStorage so it survives closing the tab. Anyone with access to this browser profile can read it.">?</span>
-    </label>
-
-    <p class="footnote" id="get-key-line"></p>
-  </div>
-
-  <!-- Local model config -->
-  <div id="cfg-local" hidden>
-    <div class="callout warn" id="webgpu-warn" hidden></div>
-    <div class="grid2">
-      <label class="field">
-        <span>Model</span>
-        <select id="local-model"></select>
-        <em class="field-note">Downloaded once, then cached by your browser.</em>
-      </label>
-      <div class="field">
-        <span>Status</span>
-        <div class="progress"><div class="progress-fill" id="local-progress"></div></div>
-        <em class="field-note" id="local-status">Not loaded.</em>
-      </div>
-    </div>
-    <div class="callout">
-      A model this small is a weak paraphraser. It shows the mechanism without
-      showing Layer B at its best. For real work, a free-tier key with a large
-      model gives far better results.
-    </div>
-  </div>
-
-  <!-- Shared knobs -->
-  <div id="cfg-shared" hidden>
-    <div class="grid2">
-      <label class="field">
-        <span>Strength</span>
-        <select id="rw-strength"></select>
-        <em class="field-note" id="strength-note"></em>
-      </label>
-      <label class="field">
-        <span>Temperature <output id="rw-temp-val">0.9</output></span>
-        <input type="range" id="rw-temp" min="0" max="2" step="0.1" value="0.9">
-        <em class="field-note">Higher wanders further from the original wording.</em>
-      </label>
-    </div>
-    <label class="field">
-      <span>Candidates <output id="rw-cand-val">1</output></span>
-      <input type="range" id="rw-cand" min="1" max="5" step="1" value="1">
-      <em class="field-note">Generate several, keep the one that diverges most. Costs one call each.</em>
-    </label>
-  </div>
-
-  <div class="split" id="rw-panes" hidden>
-    <div class="pane">
-      <div class="pane-head">
-        <h2>Your text</h2>
-        <span class="pane-meta" id="rw-src-count">0 characters</span>
-      </div>
-      <textarea id="rw-src" spellcheck="false"
-        placeholder="Paste the text you want rewritten."></textarea>
-    </div>
-    <div class="pane">
-      <div class="pane-head">
-        <h2>Rewritten</h2>
-        <span class="pane-meta" id="rw-out-count">no result yet</span>
-        <button class="mini" id="rw-copy" type="button">Copy</button>
-      </div>
-      <textarea id="rw-out" spellcheck="false" readonly
-        placeholder="The rewritten text appears here."></textarea>
-    </div>
-  </div>
-
-  <div class="controls" id="rw-controls" hidden>
-    <button class="btn btn-primary" id="rw-run" type="button">Rewrite</button>
-    <button class="btn" id="rw-preview" type="button">Show the exact prompt</button>
-    <button class="btn" id="rw-cancel" type="button" hidden>Cancel</button>
-    <span class="pane-meta" id="rw-progress"></span>
-  </div>
-
-  <div id="rw-result" hidden>
-    <div class="section-head"><h3>Result</h3><p id="rw-stats"></p></div>
-    <div class="meter" id="div-meter" hidden>
-      <div class="meter-bar"><div class="meter-fill" id="div-fill"></div></div>
-      <span class="meter-label" id="div-label"></span>
-    </div>
-    <p class="footnote"><span class="meter-label" id="len-label"></span></p>
-    <ul class="notes" id="rw-notes"></ul>
-  </div>
-
-  <div id="rw-prompt-block" hidden>
-    <div class="section-head">
-      <h3>Prompt</h3>
-      <p>Byte-for-byte what would be sent. Nothing else is added.</p>
-    </div>
-    <pre class="preview" id="rw-prompt"></pre>
-  </div>
-
-  <!-- Examples mode -->
-  <div id="cfg-examples">
-    <div class="callout">
-      <strong>These “after” texts are written by hand to illustrate the goal of
-      each setting.</strong> They are not model output and this page does not
-      pretend otherwise. The divergence score under each one is real, computed
-      live by the same function that scores an actual rewrite.
-    </div>
-    <div id="examples-list"></div>
+  <div id="rw-prompt-block" class="block" hidden>
+    <h2>The exact prompt</h2>
+    <p class="small">Long texts are split into sections, each with its own prompt.</p>
+    <pre class="preview" id="rw-prompt" tabindex="0"></pre>
   </div>
 </section>
 
 <!-- ══════════════════════════════════════════════════════════ EXAMPLES ══ -->
-<section class="panel" id="tab-examples" role="tabpanel" hidden>
-  <div class="section-head">
-    <h3>What gets found</h3>
-    <p>Each button loads real text into the Strip tab. Nothing is simulated.</p>
-  </div>
-  <div class="cards" id="demo-cards"></div>
+<section class="panel" id="tab-examples" role="tabpanel" aria-labelledby="t-examples" hidden>
+  <h1>Examples</h1>
+  <h2>Hidden characters</h2>
+  <p class="lead">Load one into the Clean tab to see what gets marked.</p>
+  <div class="demos" id="demo-cards"></div>
+  <h2>Rewrites</h2>
+  <p class="lead"><strong>The “after” texts were written by hand, not by a model.</strong>
+    They show what each style aims for. The percentage is how much of the wording changed.</p>
+  <div id="examples-list"></div>
 </section>
 
 <!-- ═════════════════════════════════════════════════════════════ ABOUT ══ -->
-<section class="panel" id="tab-about" role="tabpanel" hidden>
+<section class="panel" id="tab-about" role="tabpanel" aria-labelledby="t-about" hidden>
   <div class="prose">
-    <h3>Two different problems</h3>
+    <h1>How it works</h1>
+
+    <h2>Hidden characters</h2>
     <p>
-      <strong>Layer A, invisible characters.</strong> Zero-width spaces,
-      joiners, bidi controls, variation selectors and Unicode tag characters can
-      be embedded in text without showing on screen. Tag characters can carry a
-      whole hidden string. Removing them is deterministic and lossless: they are
-      either present or they are not, and you can verify the result by running
-      the scan again. This runs in your browser, in JavaScript, with no key.
-    </p>
-    <p>
-      <strong>Layer B, statistical watermarks.</strong> A model can bias its
-      own token sampling with a secret key. Kirchenbauer's KGW scheme hashes
-      preceding tokens to split the vocabulary into a green list and a red list,
-      then nudges green tokens upward. Google's SynthID-Text runs a tournament
-      between candidates instead. Either way the mark <em>is</em> the word
-      choices, so there is nothing to delete. A second model rewriting the prose
-      samples from its own distribution and does not reproduce the first model's
-      pattern.
+      Text can contain characters that don’t show on screen, such as zero-width
+      spaces, text direction controls and Unicode tag characters. They survive
+      copy and paste, and tag characters can spell out a whole message. This
+      page finds and removes them in your browser. Paste the result back in to
+      check it.
     </p>
 
-    <h3>What this does not do</h3>
+    <h2>Statistical watermarks</h2>
+    <p>
+      Some models favour certain words in a pattern set by a secret key. KGW
+      and Google’s SynthID-Text both work this way. The pattern is in the
+      wording, so there is no character to remove. A second model rewrites the
+      text in its own wording, which disrupts the pattern.
+    </p>
+
+    <h2>Limits</h2>
     <ul>
-      <li>
-        <strong>Layer B is not a guarantee.</strong> It displaces a token-level
-        watermark; it does not prove absence. It is weaker against
-        paragraph-level schemes such as SemStamp and PostMark than against the
-        token-level ones currently deployed. Nothing here makes text
-        “undetectable”.
-      </li>
-      <li>
-        <strong>Rewriting costs quality.</strong> If you would rewrite with a
-        cheaper model anyway, generating with that model directly is simpler.
-        Layer B is useful when you wanted a stronger model's reasoning and will
-        spend a paraphrase pass on hygiene.
-      </li>
-      <li>
-        <strong>Use a different vendor.</strong> Rewriting Claude output with
-        Claude, or Gemini output with Gemini, can re-apply the same mark.
-      </li>
-      <li>
-        <strong>This page is text only.</strong> Files, image metadata, C2PA
-        manifests and PDFs need the local tool.
-      </li>
+      <li>A rewrite can’t prove that a watermark is gone, and it doesn’t make
+        text undetectable. It works less well on paragraph-level schemes such
+        as SemStamp and PostMark.</li>
+      <li>Rewriting can lower the quality of the text.</li>
+      <li>Use a model from a different company than the one that wrote the
+        text. The same company’s model may add the same watermark again.</li>
+      <li>This page only handles text. For files, images and PDFs, use the
+        <a id="repo-link-2" href="https://github.com/yasir-mo/AI-watermark-remover-GUI" target="_blank" rel="noopener">local app</a>.</li>
     </ul>
 
-    <h3>Where your data goes</h3>
+    <h2>Where your text goes</h2>
     <p>
-      Layer A never leaves your browser. Layer B sends your text to whichever
-      provider you choose, using your key, directly. This site has no backend
-      to route it through. The opt-in in-browser model sends nothing anywhere,
-      but downloads model weights from a CDN on first use.
+      Removing hidden characters happens in your browser. Rewriting with an API
+      key sends your text directly to the provider you choose. The in-browser
+      model sends your text nowhere, but downloads from a CDN the first time.
     </p>
 
-    <h3>Providers</h3>
-    <p>
-      A browser can only call providers that permit cross-origin requests. These
-      were verified by preflight; the ones that block browsers still work in the
-      local app, where a Python process makes the call and CORS never applies.
-    </p>
+    <h2>Providers</h2>
+    <p>Some providers block requests from web pages. Those work in the local app.</p>
     <div class="table-wrap">
       <table class="data" id="provider-table">
         <thead><tr><th>Provider</th><th>From this page</th><th>Notes</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
-
-    <h3>The full toolkit</h3>
-    <p>
-      This page is the text half. The local tool also strips C2PA manifests,
-      EXIF, XMP and document properties from PNG, JPEG, WebP, SVG, PDF, DOCX,
-      ODT, HTML and Markdown, and ships a CLI, an HTTP service and an agent
-      skill.
-      <a id="repo-link-2" href="https://github.com/yasir-mo/AI-watermark-remover-GUI" target="_blank" rel="noopener">Source and install instructions</a>.
-    </p>
   </div>
 </section>
 
@@ -419,7 +303,7 @@
 
 <script type="module" src="./src/app.js"></script>
 <noscript>
-  <p style="padding:24px">This tool runs entirely in the browser, so it needs JavaScript enabled.</p>
+  <p class="noscript">This tool runs entirely in the browser, so it needs JavaScript enabled.</p>
 </noscript>
 </body>
 </html>

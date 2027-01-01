@@ -47,7 +47,7 @@ export const EXAMPLES = [
   {
     id: 'technical',
     strength: 'paraphrase',
-    title: 'Technical writing, facts preserved',
+    title: 'Technical writing',
     before:
       'The parser reads a 4-byte big-endian length, then a 4-byte chunk type, ' +
       'then that many bytes of payload, followed by a CRC32 of the type and ' +
@@ -63,7 +63,7 @@ export const EXAMPLES = [
   {
     id: 'code',
     strength: 'code',
-    title: 'Code: comments renamed, behaviour identical',
+    title: 'Code',
     before: `def process(items):
     # Loop through all the items and total them up
     total = 0
@@ -83,8 +83,7 @@ export const EXAMPLES = [
         running += value
     return running`,
     note:
-      'The public name process() and the behaviour are untouched. Only the ' +
-      'comments and the local variable names changed.',
+      'Only the comments and local variable names change.',
   },
   {
     id: 'backtranslate',
@@ -101,7 +100,7 @@ export const EXAMPLES = [
   {
     id: 'structural',
     strength: 'structural',
-    title: 'Structural rewrite from an outline',
+    title: 'Rewrite from an outline',
     before:
       'Our new pricing takes effect on 1 June. The basic tier stays at $10 per ' +
       'month. The pro tier rises from $25 to $30. Existing pro customers keep ' +
@@ -111,8 +110,7 @@ export const EXAMPLES = [
       'moves from $25 to $30. If you are already on pro, you stay at the old ' +
       'rate through to January. Paying annually still works out two months cheaper.',
     note:
-      'The model first extracts every claim as a bullet list, then writes a ' +
-      'fresh document from that outline. All five facts survive.',
+      'The model lists the facts first, then writes new text from that list.',
   },
 ];
 
@@ -128,8 +126,3 @@ export function watermarkedSample() {
     'Prepared by the finance team \u{1F469}‍\u{1F4BC}. Contact us with questions.'
   );
 }
-
-export const SAMPLE_NOTE =
-  'This sample contains a zero-width space, a word joiner, a soft hyphen, ' +
-  'a BOM, non-breaking spaces, and a hidden ID smuggled in Unicode tag ' +
-  'characters. The emoji joiner is legitimate and is deliberately kept.';
