@@ -6,11 +6,13 @@
  */
 
 import { clean, scan, diffOps } from './layer-a.js';
-import { PROVIDERS, browserProviders, byId, listModels } from './providers.js';
-import { STRENGTHS, buildPrompt, divergence, rewrite, RewriteError } from './rewrite.js';
+import { PROVIDERS, browserProviders, byId, canList, listModels, pickModel } from './providers.js';
+import {
+  COPIED, STRENGTHS, buildPrompt, divergence, rewrite, RewriteError,
+} from './rewrite.js';
 import { EXAMPLES, watermarkedSample } from './examples.js';
 import * as keystore from './keystore.js';
-import { MODELS, loadLocalModel, webgpuUsable } from './local-model.js';
+import { MODELS, NEEDS_WEBGPU, loadLocalModel, webgpuUsable } from './local-model.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -101,6 +103,7 @@ const out = $('out');
 let cleaned = null;      // latest Layer A result for the source text
 let rewritten = null;    // { result, from } for the latest finished rewrite
 let showCleaned = false; // the "Cleaned only" view, once a rewrite exists
+let currentMode = 'key'; // how to rewrite: 'key', 'local' or 'none'
 
 const stripOpts = () => ({
   aggressive: $('opt-aggressive').checked,
@@ -125,7 +128,11 @@ function runStrip() {
   const text = src.value;
   $('src-count').textContent = plural(charCount(text), 'character');
 
-  if (!text) {
+  const o = stripOpts();
+  const s = text ? scan(text, o) : null;
+
+  // Spaces alone are nothing to check, unless some of them are unusual.
+  if (!text.trim() && !s?.findings.length) {
     cleaned = null;
     rewritten = null;
     showCleaned = false;
@@ -139,8 +146,6 @@ function runStrip() {
     return;
   }
 
-  const o = stripOpts();
-  const s = scan(text, o);
   cleaned = clean(text, o);
 
   const groups = groupFindings(s);
@@ -197,7 +202,7 @@ function renderTally(groups) {
   } else {
     host.appendChild(el('span', 'ok', 'Nothing to remove'));
   }
-  if (kept) host.appendChild(el('span', 'stet', `, ${kept} kept`));
+  if (kept) host.appendChild(el('span', 'stet', `. ${kept} kept, because an emoji or script needs ${kept === 1 ? 'it' : 'them'}.`));
 }
 
 function renderFindings(groups) {
@@ -340,15 +345,33 @@ function renderOutput() {
       tally.textContent = 'Your text has changed since this rewrite. Run it again to update.';
       return;
     }
-    tally.appendChild(el('span', 'ok', 'Cleaned and rewritten.'));
-    tally.appendChild(document.createTextNode(
-      ` ${Math.round(rewritten.result.divergence * 100)}% of the wording changed.`));
+    const { divergence: changed, figures, strength } = rewritten.result;
+    const percent = Math.round(changed * 100);
+    if (changed < COPIED && strength !== 'code') {
+      tally.appendChild(el('b', null, 'Cleaned, but hardly rewritten.'));
+      tally.appendChild(document.createTextNode(
+        ` Only ${percent}% of the wording changed. Run it again, or choose a larger model.`));
+    } else {
+      tally.appendChild(el('span', 'ok', 'Cleaned and rewritten.'));
+      tally.appendChild(document.createTextNode(` ${percent}% of the wording changed.`));
+    }
+    const list = (a) => a.slice(0, 6).join(', ') + (a.length > 6 ? ', …' : '');
+    const odd = [
+      figures.missing.length && `${list(figures.missing)} from your text ${figures.missing.length === 1 ? 'is' : 'are'} missing`,
+      figures.added.length && `${list(figures.added)} ${figures.added.length === 1 ? 'is' : 'are'} new`,
+    ].filter(Boolean);
+    if (odd.length) {
+      const line = el('span', 'figures');
+      line.appendChild(el('b', null, 'Check the numbers:'));
+      line.appendChild(document.createTextNode(` ${odd.join(', and ')}.`));
+      tally.appendChild(line);
+    }
     return;
   }
 
   const fixed = cleaned.totalRemoved + cleaned.totalReplaced;
-  tally.appendChild(el('span', 'ok', fixed ? 'Hidden characters removed.' : 'Nothing needed removing.'));
-  if (!rewritten) tally.appendChild(document.createTextNode(' Not rewritten.'));
+  tally.appendChild(el('span', 'ok', fixed ? 'Hidden characters removed.' : 'No hidden characters to remove.'));
+  if (!rewritten && currentMode !== 'none') tally.appendChild(document.createTextNode(' Not rewritten yet.'));
 }
 
 function loadText(text) {
@@ -362,10 +385,20 @@ function loadText(text) {
   if (!$('view-proof').disabled) showProof(true, true);
 }
 
-src.addEventListener('input', runStrip);
+// Checking a book-length text takes long enough to make typing stutter, so
+// that waits for a pause.
+let stripTimer;
+src.addEventListener('input', () => {
+  clearTimeout(stripTimer);
+  if (src.value.length < 30000) runStrip();
+  else stripTimer = setTimeout(runStrip, 250);
+});
 // Pasting is the moment people want the answer, so go straight to the proof.
 src.addEventListener('paste', () => {
-  setTimeout(() => { if (!$('view-proof').disabled) showProof(true, true); });
+  setTimeout(() => {
+    runStrip();
+    if (!$('view-proof').disabled) showProof(true, true);
+  });
 });
 for (const id of ['opt-aggressive', 'opt-glue', 'opt-nfkc']) {
   $(id).addEventListener('change', runStrip);
@@ -387,7 +420,6 @@ $('copy-out').addEventListener('click', async () => {
 
 /* ════════════════════════════════════════════════════ REWRITE (Layer B) ══ */
 
-let currentMode = 'key';
 let abortController = null;
 let localGenerate = null;
 let loadedLocalId = null;
@@ -405,13 +437,14 @@ function setMode(mode) {
   if (!abortController) $('run').textContent = mode === 'none' ? 'Clean' : 'Clean and rewrite';
   if (mode === 'local') refreshWebgpu();
   updateSummary();
+  if (!abortController) renderOutput();
 }
 
 function updateSummary() {
   const line = $('setup-summary');
   if (currentMode === 'none') line.textContent = 'Rewriting is off';
   else if (currentMode === 'local') {
-    line.textContent = `Rewrite with ${$('local-model').selectedOptions[0]?.textContent || 'an in-browser model'}`;
+    line.textContent = 'Rewrite in my browser';
   } else {
     const ready = $('rw-key').value.trim();
     line.textContent = `Rewrite with ${currentProvider().label}${ready ? '' : ': add a key'}`;
@@ -421,6 +454,9 @@ function updateSummary() {
 function openSetup(on) {
   $('setup').hidden = !on;
   $('setup-toggle').setAttribute('aria-expanded', String(on));
+  // Not on page load: opening the settings is the visitor's go-ahead to
+  // contact the provider.
+  if (on) loadModels();
 }
 $('setup-toggle').addEventListener('click', () => openSetup($('setup').hidden));
 
@@ -442,11 +478,11 @@ function initProviders() {
   onProviderChange();
 }
 
-async function onProviderChange() {
+function onProviderChange() {
   const p = currentProvider();
   $('provider-note').textContent = p.freeNote || '';
   $('endpoint-field').hidden = !p.editableEndpoint;
-  $('rw-model').value = p.defaultModel || '';
+  $('rw-model-custom').value = '';
 
   const key = keystore.getKey(p.id);
   $('rw-key').value = key;
@@ -455,7 +491,7 @@ async function onProviderChange() {
   const line = $('get-key-line');
   line.replaceChildren();
   if (p.keyUrl) {
-    line.appendChild(document.createTextNode('Get a free key: '));
+    line.appendChild(document.createTextNode('Get a key: '));
     const a = el('a', null, p.keyUrl);
     a.href = p.keyUrl;
     a.target = '_blank';
@@ -463,32 +499,64 @@ async function onProviderChange() {
     line.appendChild(a);
   }
 
-  fillModels(p, key);
+  listed = null;
+  showModels({ live: false, models: (p.fallbackModels || []).map((id) => ({ id, label: id })) });
+  if (!$('setup').hidden) loadModels();
 }
 
-async function fillModels(p, key) {
-  const list = $('model-list');
-  list.replaceChildren();
-  for (const m of p.fallbackModels || []) {
-    const o = el('option');
-    o.value = m;
-    list.appendChild(o);
-  }
-  $('model-note').textContent = p.modelsUrl && key
-    ? 'Loading the live model list…'
-    : 'Type any model id this provider accepts.';
+const OTHER = '\u0000other'; // no provider can have a model called this
 
-  if (!p.modelsUrl || !key) return;
-  const models = await listModels(p, key);
-  list.replaceChildren();
+let models = [];   // what the picker currently offers
+let listed = null; // which provider and key the live list was read for
+
+const chosenModel = () =>
+  ($('rw-model').value === OTHER ? $('rw-model-custom').value.trim() : $('rw-model').value);
+
+function showModels(result) {
+  const p = currentProvider();
+  const sel = $('rw-model');
+  const keep = sel.value === OTHER ? OTHER : pickModel(p, result.models, sel.value);
+  models = result.models;
+  sel.replaceChildren();
   for (const m of models) {
-    const o = el('option');
-    o.value = m;
-    list.appendChild(o);
+    const o = el('option', null, m.label);
+    o.value = m.id;
+    sel.appendChild(o);
   }
-  $('model-note').textContent =
-    `${models.length} model(s) available` +
-    (p.id === 'openrouter' ? ' (free ones only)' : '');
+  const other = el('option', null, 'Another model…');
+  other.value = OTHER;
+  sel.appendChild(other);
+
+  sel.hidden = Boolean(p.editableEndpoint);
+  sel.value = p.editableEndpoint ? OTHER : keep;
+  onModelChange();
+  $('model-note').textContent = p.editableEndpoint ? 'The model id your endpoint expects.'
+    : result.live ? `${plural(models.length, p.id === 'openrouter' ? 'free model' : 'model')} available.`
+      : canList(p, $('rw-key').value.trim()) ? '' : 'Add a key to see every model.';
+}
+
+function onModelChange() {
+  $('rw-model-custom').hidden = $('rw-model').value !== OTHER;
+}
+
+$('rw-model').addEventListener('change', () => {
+  onModelChange();
+  if ($('rw-model').value === OTHER) $('rw-model-custom').focus();
+});
+
+/* Read the provider's own list once per provider and key. Providers retire
+ * models every few months, so a built-in default can't be trusted to exist. */
+async function loadModels() {
+  const p = currentProvider();
+  const key = $('rw-key').value.trim();
+  const want = `${p.id} ${key}`;
+  if (currentMode !== 'key' || listed === want || !canList(p, key)) return;
+  listed = want;
+  $('model-note').textContent = 'Loading the list of models…';
+  const result = await listModels(p, key);
+  if (listed !== want) return; // the provider or key changed meanwhile
+  if (!result.live) listed = null;
+  showModels(result);
 }
 
 $('rw-provider').addEventListener('change', () => { onProviderChange(); updateSummary(); });
@@ -519,7 +587,7 @@ $('rw-key').addEventListener('input', () => {
   updateSummary();
 });
 
-$('rw-key').addEventListener('change', () => fillModels(currentProvider(), $('rw-key').value.trim()));
+$('rw-key').addEventListener('change', loadModels);
 
 $('key-show').addEventListener('click', () => {
   const f = $('rw-key');
@@ -570,7 +638,7 @@ function initLocalModelSwitching() {
     updateSummary();
     if (loadedLocalId && loadedLocalId !== $('local-model').value) {
       localGenerate = null;
-      $('local-status').textContent = 'Not loaded. This model will download on first use.';
+      $('local-status').textContent = 'Downloads the first time you use it.';
       $('local-progress').style.width = '0%';
     }
   });
@@ -581,9 +649,7 @@ async function refreshWebgpu() {
   const ok = await webgpuUsable();
   warn.hidden = ok;
   if (!ok) {
-    warn.textContent =
-      'This browser doesn’t support WebGPU, so the model will run very slowly. ' +
-      'Use a recent version of Chrome or Edge, or an API key.';
+    warn.textContent = NEEDS_WEBGPU;
   }
 }
 
@@ -591,13 +657,13 @@ function initLocalModels() {
   const sel = $('local-model');
   sel.replaceChildren();
   for (const m of MODELS) {
-    const o = el('option', null, `${m.label} (~${m.approxMB} MB)`);
+    const o = el('option', null, `${m.label} (${m.approxMB} MB)`);
     o.value = m.id;
     sel.appendChild(o);
   }
 }
 
-async function ensureLocalModel(onStatus = () => {}) {
+async function ensureLocalModel(onStatus, signal) {
   const id = $('local-model').value;
   // Keyed on the current selection. Caching on "have we loaded anything"
   // meant picking a different model after one was loaded kept using the old
@@ -608,13 +674,17 @@ async function ensureLocalModel(onStatus = () => {}) {
 
   const say = (m) => { status.textContent = m; onStatus(m); };
 
-  const generate = await loadLocalModel(id, (p) => {
-    if (p.message) say(p.message);
-    if (typeof p.progress === 'number') {
-      fill.style.width = `${p.progress}%`;
-      say(`Downloading the model: ${p.progress.toFixed(0)}%`);
-    }
-  });
+  let generate;
+  try {
+    generate = await loadLocalModel(id, (p) => {
+      if (typeof p.progress === 'number') fill.style.width = `${p.progress}%`;
+      say(p.message || `Downloading the model: ${Math.floor(p.progress)}%`);
+    }, { signal });
+  } catch (e) {
+    fill.style.width = '0%';
+    status.textContent = 'Not downloaded.';
+    throw e;
+  }
   // Recorded only once it has loaded, so a failed download can be retried.
   localGenerate = generate;
   loadedLocalId = id;
@@ -674,13 +744,17 @@ $('run').addEventListener('click', async () => {
   busy(btn, true, 'Rewriting…');
   progress('Rewriting…');
 
-  let failure = '';
+  let failure = null;
   try {
     let gen = null;
     if (currentMode === 'local') {
-      progress('Preparing the model…');
-      gen = await ensureLocalModel(progress);
+      progress('Getting ready…');
+      gen = await ensureLocalModel(progress, controller.signal);
+    } else {
+      // Settles on a model that exists, even if the settings were never opened.
+      await loadModels();
       if (controller.signal.aborted) throw new DOMException('cancelled', 'AbortError');
+      if (!chosenModel()) throw new RewriteError('Choose a model first.', { field: 'model' });
     }
 
     const result = await rewrite(from, {
@@ -688,7 +762,8 @@ $('run').addEventListener('click', async () => {
       provider: gen ? null : provider,
       endpoint: provider.editableEndpoint ? $('rw-endpoint').value.trim() : null,
       key,
-      model: gen ? $('local-model').value : $('rw-model').value.trim() || provider.defaultModel,
+      model: gen ? $('local-model').value : chosenModel(),
+      modelInfo: gen ? null : models.find((m) => m.id === chosenModel())?.info,
       strength: $('rw-strength').value,
       temperature: parseFloat($('rw-temp').value),
       candidates: parseInt($('rw-cand').value, 10),
@@ -702,22 +777,40 @@ $('run').addEventListener('click', async () => {
     if (rewritten) showResult(result);
   } catch (e) {
     if (e.name === 'AbortError' || controller.signal.aborted) toast('Cancelled.');
-    else failure = e instanceof RewriteError ? e.message : `The rewrite failed: ${e.message}`;
+    else failure = e;
   } finally {
     busy(btn, false);
     $('rw-cancel').hidden = true;
     abortController = null;
     btn.textContent = currentMode === 'none' ? 'Clean' : 'Clean and rewrite';
     renderOutput();
-    if (failure) notice(failure);
+    if (failure) explain(failure);
+    else if (rewritten && !showCleaned) {
+      // On a phone the open settings sit between the button and the new text.
+      if (matchMedia('(max-width: 720px)').matches) openSetup(false);
+      $('out-sheet').scrollIntoView({ block: 'nearest' });
+    }
   }
 });
+
+/* Say what went wrong, and open the setting that fixes it. */
+function explain(e) {
+  notice(e instanceof RewriteError || e.message === NEEDS_WEBGPU ? e.message : `The rewrite failed: ${e.message}`);
+  if (!e.field) return;
+  openSetup(true);
+  const field = currentMode === 'local' ? $('local-model')
+    : e.field === 'key' ? $('rw-key')
+      : $('rw-model').hidden ? $('rw-model-custom') : $('rw-model');
+  field.focus({ preventScroll: true });
+  $('run-note').scrollIntoView({ block: 'nearest' });
+}
 
 function showResult(r) {
   $('rw-result').hidden = false;
   const style = STRENGTHS.find((x) => x.id === r.strength)?.label || r.strength;
+  const name = [...models, ...MODELS].find((m) => m.id === r.model)?.label || r.model;
   $('rw-stats').textContent =
-    `${style}, by ${r.model || 'the model'}${r.provider === 'in-browser' ? ' in your browser' : ` through ${r.provider}`}.`;
+    `${style}, by ${name || 'the model'}${r.provider === 'in-browser' ? ' in your browser' : ` through ${r.provider}`}.`;
 
   const notes = $('rw-notes');
   notes.replaceChildren();

@@ -69,7 +69,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* ── top bar ───────────────────────────────────────────────────────────── */
 .topbar {
   display: flex; align-items: center; gap: 24px;
-  min-height: 60px; padding: 0 var(--gutter);
+  /* Lines up with main, which is centred at 1440px. */
+  min-height: 60px; padding: 0 max(var(--gutter), calc(50vw - 720px + var(--gutter)));
   background: var(--sheet); border-bottom: 1px solid var(--rule);
 }
 .brand { font-size: 1.1875rem; font-weight: 700; }
@@ -91,7 +92,10 @@ main { max-width: 1440px; margin: 0 auto; padding: 28px var(--gutter) 72px; }
 /* ── the two sheets ────────────────────────────────────────────────────── */
 .intro { margin-bottom: 24px; }
 .intro p { margin-top: 6px; color: var(--ink-2); max-width: 110ch; text-wrap: pretty; }
-.sheets { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+.sheets { display: grid; grid-template: "src out" auto "run run" auto / 1fr 1fr; gap: 24px 28px; }
+.sheets > .sheet:first-child { grid-area: src; }
+.sheets > .run { grid-area: run; min-width: 0; }
+.sheets > #out-sheet { grid-area: out; }
 .sheet {
   display: flex; flex-direction: column; min-width: 0;
   background: var(--sheet); box-shadow: 0 1px 2px rgb(30 40 50 / .1), 0 6px 18px -8px rgb(30 40 50 / .18);
@@ -118,6 +122,7 @@ main { max-width: 1440px; margin: 0 auto; padding: 28px var(--gutter) 72px; }
 .sheet-foot b { color: var(--red); font-weight: 700; }
 .sheet-foot .stet { color: var(--blue); }
 .sheet-foot .ok { color: var(--green); font-weight: 600; }
+.sheet-foot .figures { display: block; margin-top: 2px; }
 
 /* The signature: a proofreader's pencil ring around each hidden character. */
 .mark {
@@ -163,7 +168,7 @@ main { max-width: 1440px; margin: 0 auto; padding: 28px var(--gutter) 72px; }
 .seg button:disabled { color: #6b7074; cursor: default; }
 .seg button:focus-visible { outline-offset: -4px; }
 
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; margin-top: 24px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; }
 .setup { display: inline-flex; align-items: center; gap: 10px; max-width: 100%; text-align: left; }
 .setup span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .setup svg { flex: none; transition: transform .2s; }
@@ -286,8 +291,10 @@ td.pos { color: var(--ink-2); min-width: 12ch; overflow-wrap: anywhere; }
   main { padding-top: 20px; }
   h1 { font-size: 1.625rem; }
   .intro { margin-bottom: 18px; }
-  .sheets, .example-body { grid-template-columns: 1fr; }
-  .sheet-body { height: 240px; font-size: 1.0625rem; }
+  .sheets { grid-template: "src" auto "run" auto "out" auto / 1fr; }
+  .example-body { grid-template-columns: 1fr; }
+  /* As tall as the text, so it isn't cut off mid-line in a small box. */
+  .sheet-body { height: auto; min-height: 200px; max-height: 56vh; field-sizing: content; font-size: 1.0625rem; }
   .modes, .strip-opts, .fields { grid-template-columns: 1fr; }
   .setup-panel { padding: 20px; }
   .link, .btn-small, .seg button { min-height: 44px; }
