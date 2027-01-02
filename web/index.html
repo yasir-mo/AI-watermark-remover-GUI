@@ -52,6 +52,9 @@
 <link rel="modulepreload" href="./src/examples.js">
 <link rel="modulepreload" href="./src/keystore.js">
 <link rel="modulepreload" href="./src/local-model.js">
+<link rel="modulepreload" href="./src/check.js">
+<link rel="modulepreload" href="./src/detect.js">
+<link rel="modulepreload" href="./src/detector.js">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='white'/><path d='M25 9C20 4 8 5 6 15s9 14 16 10 7-14-1-18' fill='none' stroke='%23c22f1f' stroke-width='3.4' stroke-linecap='round'/></svg>">
 </head>
 <body>
@@ -100,6 +103,7 @@
       <div class="actions">
         <button class="btn btn-primary" id="run" type="button">Clean and rewrite</button>
         <button class="btn" id="rw-cancel" type="button" hidden>Cancel</button>
+        <button class="btn" id="check" type="button">Check for AI writing</button>
         <button class="btn setup" id="setup-toggle" type="button" aria-expanded="false" aria-controls="setup">
           <span id="setup-summary">Rewrite settings</span>
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -108,6 +112,12 @@
           Rewriting changes the word choices that carry them, but can’t prove they’re gone.</p>
       </div>
       <p class="notice" id="run-note" role="alert" hidden></p>
+      <div class="ask" id="check-ask" hidden>
+        <p><strong>The checker downloads 360 MB the first time.</strong>
+          It runs in your browser, so your text isn’t sent anywhere.</p>
+        <button class="btn btn-small" id="check-start" type="button">Download and check</button>
+        <button class="link" id="check-later" type="button">Not now</button>
+      </div>
 
       <div class="setup-panel" id="setup" hidden>
         <fieldset class="modes">
@@ -219,6 +229,27 @@
     </section>
   </div>
 
+  <div id="check-block" class="block" hidden>
+    <h2>AI writing check</h2>
+    <div class="check-run" id="check-run" hidden>
+      <p id="check-status" role="status"></p>
+      <div class="progress" hidden><div class="progress-fill" id="check-progress"></div></div>
+      <button class="btn btn-small" id="check-cancel" type="button">Cancel</button>
+    </div>
+    <p class="notice" id="check-error" role="alert" hidden></p>
+    <div id="check-result" hidden>
+      <p class="stale" id="check-stale" hidden>The text has changed since this check.
+        <button class="link" id="check-again" type="button">Check again</button></p>
+      <div id="check-verdicts" role="status"></div>
+      <p class="small" id="check-caveat">This is an estimate, not proof. It misses some AI writing, and sometimes flags a person’s.</p>
+      <div class="seg" id="check-views" role="group" aria-label="Show the passages of" hidden>
+        <button type="button" id="check-source" aria-pressed="true">Your text</button>
+        <button type="button" id="check-rewrite" aria-pressed="false">New text</button>
+      </div>
+      <ol class="passages" id="check-passages"></ol>
+    </div>
+  </div>
+
   <div id="rw-result" class="block" hidden>
     <h2>About this rewrite</h2>
     <p id="rw-stats"></p>
@@ -281,6 +312,21 @@
       text in its own wording, which disrupts the pattern.
     </p>
 
+    <h2>AI writing check</h2>
+    <p>
+      The check splits your text into passages and compares each one with
+      writing by people and by AI models. It uses two models: EditLens, by
+      <a href="https://arxiv.org/abs/2510.03154" target="_blank" rel="noopener">Pangram Labs</a>,
+      and a small one made for this site from newer AI writing. It doesn’t look
+      for a watermark.
+    </p>
+    <p>
+      We tested it on 347 English texts. It wrongly flagged 5 of the 208 written
+      by people, and caught 116 of the 139 written by AI. It missed about half
+      of those by the newest models, so “reads as human-written” doesn’t rule AI
+      out. <a href="https://github.com/yasir-mo/AI-watermark-remover-GUI/blob/main/web/test/detection.md" target="_blank" rel="noopener">See the full results</a>.
+    </p>
+
     <h2>Limits</h2>
     <ul>
       <li>A rewrite can’t prove that a watermark is gone, and it doesn’t make
@@ -299,7 +345,8 @@
     <p>
       Removing hidden characters happens in your browser. Rewriting with an API
       key sends your text directly to the provider you choose. The in-browser
-      model sends your text nowhere, but downloads from a CDN the first time.
+      model and the AI writing check send your text nowhere, but download from
+      a CDN the first time.
     </p>
 
     <h2>Providers</h2>

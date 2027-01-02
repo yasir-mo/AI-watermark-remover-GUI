@@ -50,6 +50,18 @@ app for that, and for files, metadata and PDFs.
 A model can change a fact while it rewrites. The page rejects broken output and
 warns you about numbers that changed, but it can't check names or meaning.
 
+### AI writing check
+
+**Check for AI writing** estimates whether a text reads as AI-written, passage by
+passage. It runs in your browser and downloads 360 MB the first time. It needs at
+least 50 words of English.
+
+It combines Pangram Labs' open EditLens model with a small word-pattern model trained
+on 2026 AI writing. In a test on 347 texts it wrongly flagged 5 of 208 human texts and
+caught 116 of 139 AI texts. It missed about half of those by the newest models, so treat
+it as an estimate, never as proof. Method and full results:
+[web/test/detection.md](web/test/detection.md).
+
 ### Keeping the two copies of Layer A in step
 
 The demo uses a JavaScript copy of Layer A. `tools/gen_web_assets.py` generates
@@ -327,7 +339,12 @@ SKILL.md
 
 ## License
 
-MIT.
+MIT, except the AI writing check's models, which are for **non-commercial use only**
+([CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)):
+
+- EditLens RoBERTa-large by Pangram Labs, downloaded from
+  [benreeve/editlens-roberta-large-onnx-int8](https://huggingface.co/benreeve/editlens-roberta-large-onnx-int8).
+- `web/src/wordmodel.bin`, trained partly on EditLens data.
 
 MarkLLM (THU-BPM, Apache-2.0) is cloned at setup time, never vendored.
 exiftool, qpdf, and c2patool are external tools under their own licenses.

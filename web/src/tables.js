@@ -2,7 +2,7 @@
 // Source: scrubai/unicode_tables.py
 // Regenerate: python -m tools.gen_web_assets
 
-export const SOURCE_VERSION = "1.2.1";
+export const SOURCE_VERSION = "1.3.0";
 
 export const ZWJ_FAMILY = [[0x200B,0x200F]];
 export const BIDI = [[0x61C,0x61C], [0x202A,0x202E], [0x2066,0x2069]];
